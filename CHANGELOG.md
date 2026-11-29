@@ -5,6 +5,31 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.12] — 2026-11-23
+
+A decision that names a function was never enforced.
+
+### `applies_to: path#symbol` matched nothing
+
+A decision can scope itself to one function: `lib/extension/state.ts#archiveRun`. The
+matcher compiled that glob literally, and a touched path is a FILE — so the `#symbol`
+never matched and the decision was silently skipped. Three accepted decisions were inert
+this way: ADR-0001 (`state.ts#archiveRun`, `session.ts#setPhase`), ADR-0005
+(`run.ts#measureRoot`, `specs.ts#validateTrace`, and five more) and ADR-0010
+(`state.ts#mergeMonotonic`, `state.ts#restoreFromMirror`).
+
+The completion gate steered at the two decisions that happened to be plain file paths and
+never mentioned the three that were scoped to a symbol — a gate that can never fire, which
+is the same class as the `impactStated` flag that named an exit nothing implemented.
+
+The symbol is documentation for the human; the file is what gets touched. `globToRe` now
+strips `#…` before compiling, so a symbol-scoped decision routes to its file and keeps its
+wildcards (`lib/gates/**#decideSettlement` still works). Four checks in
+`test/test-decisions.mjs` pin it; reverting the strip fails two of them.
+
+This makes the three decisions fire for the first time. A run that touches those files is
+now steered to read them — which is what they were written to do.
+
 ## [0.21.11] — 2026-11-23
 
 Six bugs found by reading the session traces of three projects built with ASF

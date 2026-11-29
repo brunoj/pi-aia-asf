@@ -179,6 +179,14 @@ section("applies_to globs route a decision to a file");
   check("and does not match a sibling with a longer name", !matchesAny("ab/c.ts", ["a/"]));
   check("a dot-slash prefix does not defeat the match", matchesAny("./lib/x.mjs", ["lib/**"]));
   check("no globs governs nothing", !matchesAny("lib/x.mjs", []));
+  // `path#symbol` is how a decision names one function inside a file. What gets
+  // touched is the FILE, so a literal `#symbol` match never fires — ADR-0001,
+  // ADR-0005 and ADR-0010 were all inert this way, and the completion gate silently
+  // skipped them while steering at the two decisions that happened to be plain paths.
+  check("a symbol-scoped glob matches its file", matchesAny("lib/extension/state.ts", ["lib/extension/state.ts#archiveRun"]));
+  check("a symbol-scoped glob still refuses another file", !matchesAny("lib/extension/run.ts", ["lib/extension/state.ts#archiveRun"]));
+  check("a symbol-scoped glob keeps its wildcards", matchesAny("lib/gates/settle.mjs", ["lib/gates/**#decideSettlement"]));
+  check("a leading # is not a symbol", !matchesAny("lib/x.mjs", ["#archiveRun"]));
 }
 
 // ─── 4. Validation — fire and near-miss ────────────────────────────────────
