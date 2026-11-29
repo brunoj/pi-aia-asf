@@ -20,7 +20,12 @@
 
 /**
  * A fixture is either a bare input, or `{ input, ctx }` when the gate needs
- * session state (a recorded suite run, a dirty tree, a stated impact area).
+ * session state (a recorded suite run, a dirty tree).
+ *
+ * A gate that can be satisfied by something IN the tool input must read it from
+ * the input, not from `ctx`: the subset gate used to read `ctx.impactStated`, a
+ * hook no caller ever set, so its only real exit was the full suite and its
+ * steer named an exit that did not exist.
  *
  * @typedef {any | {input: any, ctx?: any}} GateFixture
  * @typedef {object} GateDefinition

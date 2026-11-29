@@ -29,13 +29,14 @@ export const pendingSuiteRuns = new Map<string, Record<string, unknown>>();
 export const pendingCleanRoom = new Map<string, { package: string; command: string; root?: string }>();
 /** Completed suite runs — the fact the push gate checks for. */
 export const suiteRuns: Array<{ scope: string; exitCode: number; command: string; durationMs: number; testCount: number | string; at?: number; root?: string }> = [];
-/** Memoised dirty-tree answer, refreshed at most once per tool call. */
-export let dirtyCache: { at: number; dirty: boolean } | null = null;
 
-export let lastSettleDecision: { missing: string[] } | null = null;
+// `dirtyCache` and `lastSettleDecision` used to be declared here as well as on
+// `runtime`, and nothing ever assigned the copies here: every reader used
+// `runtime.dirtyCache` / `runtime.lastSettleDecision`. Two declarations of one
+// piece of state is how a gate ends up reading a value nobody writes — the same
+// shape as the `impactStated` flag that made the subset gate unclosable.
 
 export let webTouched = false;
-export let impactStated = false;
 
 // ─── P1/P4/P5/P6 runtime state ─────────────────────────────────────────────────
 
@@ -81,7 +82,6 @@ export const persistedVerdicts = new Set<string>();
 export let passiveHeartbeatWritten = false;
 /** Re-anchoring is time-rate-limited AND count-limited per run. */
 export const MAX_REANCHORS_PER_RUN = 5;
-export let reanchorsThisRun = 0;
 
 /** Record one gate verdict. `scanned: 0` is examined-nothing, never a pass. */
 export function recordVerdict(gate: string, v: { fired?: boolean; scanned?: number }): void {

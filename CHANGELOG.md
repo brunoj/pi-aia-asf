@@ -5,6 +5,100 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.11] — 2026-11-23
+
+Six bugs found by reading the session traces of three projects built with ASF
+(betamaxx, conversense, aia-asf): ~26,000 gate steers, of which 99.9% were one gap
+and 73% of the rest were one rule. Both were unclosable.
+
+### The completion gate's own verdict was rejected on every settle
+
+`settle.ts` emitted a `gate-verdict` without `scanned`, and the validator requires
+it. Every settle therefore wrote a rejected entry instead of a verdict — 11,052
+rejections in one session. The gate's own verdict was the one piece of evidence the
+ledger never held, and the rejection noise it produced is what makes a real rejected
+entry impossible to see. Two emitters in `tool-result.ts` ignored the result the same
+way; all three now inspect `.ok` and report a refusal.
+
+### The subset gate named an exit that did not exist
+
+`blockTestSubset` read `ctx.impactStated`, a flag declared in `gate-state.ts` and
+**never assigned anywhere**. Its steer said "re-issue with the impact area stated" —
+an instruction with no mechanism behind it — so the only real exit was the full
+suite. 320 of the 440 steers in the corpus were that rule.
+
+The exit is now something the agent can type: `ASF_IMPACT=<area>` as a command
+prefix, or `# impact: <area>` as a comment. The steer names the syntax. The dead
+flag is gone, and a test asserts no blocker reads a context field the caller never
+sets.
+
+### Commands are parsed, not matched as text
+
+Every command-matching gate tested the raw string, so data was indistinguishable
+from code. A `node -e` script whose source text contained the words "npx vitest run"
+was steered as a test subset — it fired twice while the fix for it was being written
+— and `git commit -m "git push"` was refused as a push without a green suite.
+
+`lib/gates/shell-text.mjs` strips quoted strings, heredoc bodies and comments before
+any gate looks, and keeps what a shell really runs: the argument of `sh -c`, parsed
+recursively. The 0.21.10 heredoc fix was a special case of this.
+
+### A narrated wait invented work that could never be closed
+
+`bmx_set_status` with "waiting for the reviewer to reply" opened a tracked item
+called `tool:bmx_set_status` — an id no claim/resolve/park call can ever name, so the
+gap was unanswerable and the run could not close on it. A narrated wait is a
+confession about work that is ALREADY open; with nothing open there is nothing to
+wait on, and the narration is prose. It now annotates an open item and never creates
+one.
+
+### The ledger grew without bound on state
+
+88,638 identical `gate-verdict` entries in one session, ~145,000 across three
+projects, each scanned by `latest()` in turn. A verdict answers "what does this gate
+say now", so the ones it replaces carry nothing the gate reads. `gate-verdict` is now
+kept one per gate with a `fires` count; history kinds (suite runs, health runs,
+baselines) are untouched.
+
+### A steer that repeats is noise, not guidance
+
+The 320 subset steers were 320 different commands, so the exact-text dedupe never
+applied and the budget never existed. A steer-mode gate now speaks once per run; the
+rest are recorded, not repeated. The completion gate still holds the floor.
+
+### Dead flags removed
+
+`gate-state.ts` exported `impactStated`, `reanchorsThisRun`, `dirtyCache` and
+`lastSettleDecision`; nothing ever assigned them, and every reader used the `runtime`
+copy. Two declarations of one piece of state is how a gate ends up reading a value
+nobody writes.
+
+### ASF passes its own health gate again
+
+The new code tripped `complexity`, `maxLinesPerFunction` and `maxFileLines`. Fixed by
+extracting what the functions were actually about: `decision-facts.ts`,
+`measure-root.ts`, `state-history.ts`, `ledger-facts.mjs`, `ledger-render.mjs`,
+`gaps.mjs`, plus `noteWait` and `replaceStateful`. Every file is now under 300 lines
+and all function-level metrics are 0.
+
+### Tests
+
+Two new suites, both mutation-tested (each fix reverted → the suite fails):
+
+- `test-shell-text.mjs` (29 checks) — the parser, the gates that must not fire on
+  data, and the exit the steer names.
+- `test-gate-liveness.mjs` (18 checks) — every ledger emitter validates, no blocker
+  reads an unset context field, no exported flag is unassigned, verdicts collapse,
+  and a narrated wait cannot invent work. Uses the TypeScript AST rather than
+  regexes: a regex cannot tell a comment from code, a regex literal from a string, or
+  a shorthand property from a missing one.
+
+`test-active-process.mjs` asserted that 20 concurrent touches leave `c10..c19` in the
+last-10 window. The 20 calls each await `loadState` before assigning a sequence, so
+"the last 10" is a genuine race — the test failed roughly half the time against a
+correct merge. It now asserts the real invariant (every touch recorded, exactly 10
+kept); the deterministic stale-snapshot case stays in `test-two-writer.mjs`.
+
 ## [0.21.10] — 2026-11-23
 
 A heredoc is not a write, and every measurement now says which tree it measured.

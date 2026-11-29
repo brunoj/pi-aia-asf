@@ -78,7 +78,10 @@ const GATES = [
       { command: "npm test" },
       { command: "npm run test:unit" },
       { command: "vitest run" },
-      { input: { command: "npm test -- --grep auth" }, ctx: { impactStated: "authentication" } },
+      // The impact area is stated in the command, which is the only place the
+      // gate can read it: the old fixture passed `ctx.impactStated`, a hook no
+      // caller ever set, so it asserted an exit that did not exist.
+      { command: "ASF_IMPACT=authentication npm test -- --grep auth" },
       { command: "git status" },
       { command: "echo 'npm test is not a command here'" },
     ],
@@ -572,13 +575,21 @@ check("NEGATIVE: an id-less resolve does not clear work it never named", (() => 
   return Object.keys(t.open).join(",") === "BMX-9";
 })(), "an unrelated named item must survive");
 
-// A narrated wait whose id the harness cannot read used to open an item literally
-// named "null" — a gap the agent can neither name nor resolve.
+// A narrated wait is a confession about work that is ALREADY open. It used to
+// CREATE an item (`tool:<name>`), which no resolve/park call can ever name: the
+// gap was unanswerable and the run could not close on it (2026-11 trace, where
+// `bmx_set_status` opened `tool:bmx_set_status`).
+const trWaitNone = createTracked();
+noteTrackedCall(trWaitNone, { toolName: "bmx_ticket_progress", input: { card_id: "X", text: "still waiting on the vendor to reply" } });
+check("NEGATIVE: a narrated wait with nothing open invents no work",
+  Object.keys(trWaitNone.open).length === 0 && danglingGaps(trWaitNone).length === 0, Object.keys(trWaitNone.open).join(","));
+
 const trWaitNull = createTracked();
-noteTrackedCall(trWaitNull, { toolName: "bmx_ticket_progress", input: { card_id: "X", text: "still waiting on the vendor to reply" } });
+noteTrackedCall(trWaitNull, { toolName: "bmx_claim", input: { ticket_id: "BMX-11" } });
+noteTrackedCall(trWaitNull, { toolName: "bmx_ticket_progress", input: { ticket_id: "BMX-11", text: "still waiting on the vendor to reply" } });
 check("NEGATIVE: a narrated wait never opens an item called 'null'", !Object.keys(trWaitNull.open).includes("null"), Object.keys(trWaitNull.open).join(","));
-check("and the wait is still tracked, so the gate can see it", danglingGaps(trWaitNull).length === 1 && /waiting|narrated/.test(danglingGaps(trWaitNull)[0]), danglingGaps(trWaitNull)[0]?.slice(0, 60));
-noteTrackedCall(trWaitNull, { toolName: "bmx_submit_resolution", input: { card_id: "X" } });
+check("and the wait is still tracked on the item it is about, so the gate can see it", danglingGaps(trWaitNull).length === 1 && /waiting|narrated/.test(danglingGaps(trWaitNull)[0]), danglingGaps(trWaitNull)[0]?.slice(0, 60));
+noteTrackedCall(trWaitNull, { toolName: "bmx_submit_resolution", input: { ticket_id: "BMX-11" } });
 check("and it is closeable by the real resolve action", trackedClear(trWaitNull), Object.keys(trWaitNull.open).join(","));
 
 const trNone = createTracked();

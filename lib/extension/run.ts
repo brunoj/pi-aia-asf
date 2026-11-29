@@ -6,10 +6,10 @@
 import { execFileSync } from "node:child_process";
 import { runRoot, projectName } from "./paths.ts";
 import { fileURLToPath } from "node:url";
-import { dirname, isAbsolute, resolve } from "node:path";
-import { gitRoot, isProjectRoot, isMeasurableRoot } from "../project.mjs";
+import { dirname } from "node:path";
+import { isProjectRoot } from "../project.mjs";
 import { ensureHome } from "../home.mjs";
-import { cpus, loadavg, homedir } from "node:os";
+import { cpus, loadavg } from "node:os";
 import { renderRunCard, cardSummary, CARD_CEILING_BYTES } from "../run-card.mjs";
 import { ledger, suiteRuns, gateStats } from "./gate-state.ts";
 import { appendEvidence } from "./evidence.ts";
@@ -20,6 +20,10 @@ import { cardIndex, registerAt } from "../decisions/consult.mjs";
 import { hasSource } from "../decisions/backfill.mjs";
 import { readProjectConfig } from "../gates/config.mjs";
 import type { AsfState } from "./types.ts";
+// Root resolution lives in its own module (0.21.11); re-exported so the one import
+// a caller needs is still `run.ts`.
+export { projectOf, measureRootFor, isCredibleRoot, measureRootSync, measureRoot } from "./measure-root.ts";
+import { projectOf, measureRootFor } from "./measure-root.ts";
 
 export function newRunId(): string {
   return `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -144,6 +148,9 @@ export async function openAutoRun(trigger: string, path: string | null): Promise
   runtime.blindMutations = 0;
   runtime.blindNudged = false;
   runtime.lastMutationAt = Date.now();
+  // The steer budget belongs to a run: a fresh run's first subset is worth one
+  // reminder, and inheriting the previous run's count would silence it.
+  runtime.steerFires = {};
   appendEvidence({ kind: "run-open", runId: state.runId, auto: true, trigger, project });
   runtime.pendingCard = { text: cardFor(state), reason: "activation" };
   return state;
@@ -177,121 +184,6 @@ export async function openAutoRun(trigger: string, path: string | null): Promise
  * with no decisions. So a candidate that is merely the directory we asked about is
  * rejected, and so is one that does not contain the file.
  */
-export function projectOf(file: string, ws: string): string | null {
-  try {
-    const abs = isAbsolute(file) ? file : resolve(ws, file);
-    const cand = gitRoot(dirname(abs));
-    if (!cand) return null;
-    if (!(cand === ws || cand.startsWith(ws + "/"))) return null;
-    if (!abs.startsWith(cand + "/")) return null;
-    return cand;
-  } catch {
-    return null;
-  }
-}
-
-export function measureRootFor(state: { filesTouched?: unknown } | null | undefined): string {
-  const fallback = runRoot();
-  try {
-    const touched = (Array.isArray(state?.filesTouched) ? state!.filesTouched : []) as string[];
-    for (let i = touched.length - 1; i >= 0; i--) {
-      const f = touched[i];
-      if (typeof f !== "string" || !f.includes("/")) continue;
-      const root = projectOf(f, fallback);
-      // Only a root related to the workspace counts as a better answer: a stray
-      // touched path outside it must not drag the measurement to someone's scratch
-      // directory.
-      if (root) return root;
-    }
-    // Nothing passed the containment rule, but the run did touch real files. Walk up
-    // from the most recent one to the nearest directory that IS a project — but only
-    // one BELOW the session root. That is the ordinary shape that broke: a session
-    // started in $HOME working in a checkout underneath it, where answering with
-    // $HOME measured every project in the home directory at once and produced a
-    // completion gate nobody could close. A touched path in an unrelated sibling is
-    // still not allowed to drag the measurement away.
-    for (let i = touched.length - 1; i >= 0; i--) {
-      const f = touched[i];
-      if (typeof f !== "string" || !f.startsWith("/")) continue;
-      if (!f.startsWith(fallback + "/")) continue;
-      const near = nearestProject(dirname(f));
-      if (near && near.startsWith(fallback + "/") && isMeasurableRoot(near)) return near;
-    }
-  } catch {
-    /* measurement falls back to the session root; a broken guess is worse than none */
-  }
-  return fallback;
-}
-
-/** Nearest ancestor (inclusive) that is a project, or null. */
-function nearestProject(dir: string): string | null {
-  let cur = dir;
-  for (let i = 0; i < 12; i++) {
-    if (isProjectRoot(cur)) return cur;
-    const parent = cur.replace(/\/+$/, "").replace(/\/[^/]*$/, "");
-    if (!parent || parent === cur) return null;
-    cur = parent;
-  }
-  return null;
-}
-
-/**
- * A root worth measuring.
- *
- * The 2,349-steer loop's verdict was produced by measuring `$HOME`: the session
- * workspace here is a home directory, the fallback when nothing credible is known
- * is the session root, and home is full of other projects — so the gate demanded
- * that a run about one small package refactor several hundred violations in code
- * nobody was touching. A wrong tree is worse than no measurement: it produces
- * numbers that are real, unfixable here, and presented as this run's.
- */
-export function isCredibleRoot(cand: string | null | undefined): boolean {
-  if (!cand || !isAbsolute(cand)) return false;
-  if (cand === resolve(homedir())) return false;
-  return isProjectRoot(cand);
-}
-
-/**
- * The last root the async path vouched for. `measureRoot()` can read the run's
- * state, `measureRootSync()` cannot — without this shared answer the two disagree
- * silently, and the sync callers (project config, /asf inspect) measure the
- * session workspace while the gate measures the project.
- */
-let lastCredibleRoot: string | null = null;
-
-/**
- * The sync form of measureRoot(), for the places that read a project artifact on a
- * path where an async state read does not belong (config reads happen on every tool
- * call). It answers from what THIS session has touched; with nothing touched yet it
- * is the session root, so a config sitting in some other checkout cannot hijack a
- * session that is not working there.
- */
-export function measureRootSync(): string {
-  // The runtime value is set when a source file is touched; the shared answer is
-  // what the async path last vouched for. Neither may be the home directory.
-  if (isCredibleRoot(runtime.measureRoot)) return runtime.measureRoot as string;
-  if (lastCredibleRoot) return lastCredibleRoot;
-  const here = runRoot();
-  return isCredibleRoot(here) ? here : here;
-}
-
-export async function measureRoot(): Promise<string> {
-  try {
-    const state = await loadState(projectName());
-    const cand = measureRootFor(state?.current);
-    if (isCredibleRoot(cand)) {
-      lastCredibleRoot = cand;
-      return cand;
-    }
-    // Nothing credible this time: keep answering with the last one that was, so a
-    // settle that briefly lost its filesTouched cannot silently re-point the gate
-    // at the home directory.
-    return lastCredibleRoot || cand;
-  } catch {
-    return lastCredibleRoot || runRoot();
-  }
-}
-
 /** Where this extension is installed — the declaration file ships beside it. */
 
 export function extensionDir(): string {

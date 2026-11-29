@@ -91,3 +91,28 @@ export function validateTrace(spec: SpecItem, root: string = runRoot()): { ok: b
 export async function loadProjectSpecs(): Promise<SpecItem[] | null> {
   return (await loadSpecs(projectName())) ?? (await loadSpecs(legacyKey()));
 }
+
+/**
+ * Specs marked met this run whose trace does not validate against the project.
+ *
+ * Moved here from the settle handler (0.21.11): it is a question about specs, not
+ * about settling, and the handler had outgrown the file limit ASF enforces.
+ * `root` is the project the specs describe, not the directory pi started in.
+ */
+export async function untracedMetSpecs(startedAt: string | undefined, root: string): Promise<string[]> {
+  try {
+    const runStart = Date.parse(startedAt || "") || 0;
+    const specs = (await loadProjectSpecs()) || [];
+    return specs
+      .filter((sp) => sp.status === "met")
+      .filter((sp) => {
+        const at = Date.parse(String((sp as { verifiedAt?: string }).verifiedAt || ""));
+        return Number.isFinite(at) && at >= runStart;
+      })
+      .filter((sp) => !validateTrace(sp, root).ok)
+      .map((sp) => sp.id);
+  } catch {
+    /* spec memory unreadable: this item cannot be judged, the rest still is */
+    return [];
+  }
+}

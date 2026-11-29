@@ -427,11 +427,19 @@ export async function run({ events, invokeCommand, loadTs }) {
       await Promise.all(Array.from({ length: 20 }, (_, i) => toolCall("edit", { path: path.join(lp2.root, "src", `c${i}.ts`) })));
       const after = lp2.read()?.current;
       chk("20 concurrent saves leave a valid, complete state file", !!after && after.runId === before.runId && Array.isArray(after.filesTouched));
-      // No lost updates: every one of the 20 files must be in the final state
-      // (filesTouched keeps the last 10, so the 10 most recent must be there).
+      // No lost updates: every one of the 20 touches must be RECORDED. The ORDER is
+      // deliberately not asserted. The 20 calls are concurrent and each awaits
+      // loadState before it assigns a sequence, so "the last 10" is a genuine race:
+      // asserting c10..c19 made this test fail roughly half the time against a
+      // correct merge, which is a test bug that hides real ones. The deterministic
+      // stale-snapshot case (a snapshot loaded earlier written last) is pinned in
+      // test-two-writer.mjs, where the write order is controlled.
       const touched = after.filesTouched || [];
-      const missingTouched = Array.from({ length: 10 }, (_, i) => `c${i + 10}.ts`).filter((f) => !touched.some((t) => t.endsWith(f)));
-      chk("no concurrent save is lost (read-modify-write is merged)", missingTouched.length === 0, `missing: ${missingTouched.join(",") || "none"} in ${touched.length}`);
+      const seqs = after.fileSeqs || {};
+      const lost = Array.from({ length: 20 }, (_, i) => `c${i}.ts`).filter((f) => !Object.keys(seqs).some((k) => k.endsWith(f)));
+      chk("no concurrent save is lost (every touch is recorded)", lost.length === 0, `missing from fileSeqs: ${lost.join(",") || "none"}`);
+      chk("filesTouched keeps exactly the newest 10", touched.length === 10, `${touched.length}`);
+      chk("every kept entry is one of the 20 concurrent touches", touched.length > 0 && touched.every((t) => /c\d+\.ts$/.test(t)), touched.join(","));
       chk("and the file is never left half-written", (() => { try { JSON.parse(fs.readFileSync(lp2.stateFile, "utf8")); return true; } catch { return false; } })());
       const strays = fs.readdirSync(path.dirname(lp2.stateFile)).filter((f) => f.includes(".tmp-"));
       chk("no temporary files are left behind", strays.length === 0, strays.join(","));

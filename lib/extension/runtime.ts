@@ -21,7 +21,15 @@ export interface RuntimeState {
   dirtyCache: { at: number; dirty: boolean } | null;
   lastSettleDecision: { missing: string[] } | null;
   webTouched: boolean;
-  impactStated: boolean;
+  /**
+   * How many times each steer-mode gate has fired this run.
+   *
+   * A steer is guidance, and guidance that repeats is noise: the corpus had 320
+   * `test-subset-without-impact` steers for the ordinary act of running one test
+   * file, each one a different command and so a different dedupe key. The count
+   * is what lets the first steer carry the exit and the rest stay in the record.
+   */
+  steerFires: Record<string, number>;
   /** A card waiting to be delivered at the next actionable boundary. */
   pendingCard: { text: string; reason: string } | null;
   /** P5: machine-authored turns since the last human one, and the last re-anchor. */
@@ -85,7 +93,7 @@ export const runtime: RuntimeState = {
   dirtyCache: null,
   lastSettleDecision: null,
   webTouched: false,
-  impactStated: false,
+  steerFires: {},
   pendingCard: null,
   machineTurnsSinceHuman: 0,
   lastReanchorAt: 0,

@@ -18,16 +18,15 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { decideSettlement } from "../../gates/settle.mjs";
 import { projectName } from "../paths.ts";
 import { loadState, saveState, sanitizeSteerFields, archiveRun } from "../state.ts";
-import { loadProjectSpecs, validateTrace } from "../specs.ts";
+import { untracedMetSpecs } from "../specs.ts";
+// Re-exported so the trace gate keeps one import site (test/test-trace-gate.mjs).
+export { untracedMetSpecs } from "../specs.ts";
 import { appendEvidence } from "../evidence.ts";
 import { ledger, suiteRuns, pendingSteers, deliveredSteers } from "../gate-state.ts";
 import { steerLedgerFor, steerContinuationsAllowed, parkedAlready } from "../steer.ts";
 import { currentScale, measureRootFor } from "../run.ts";
 import { runtime } from "../runtime.ts";
-import { decisionGaps, touchedGoverned, reopensNow } from "../../gates/decisions.mjs";
-import { matchesAny } from "../../decisions/glob.mjs";
-import { registerAt, relativeTo } from "../../decisions/consult.mjs";
-import { readProjectConfig } from "../../gates/config.mjs";
+import { decisionFacts } from "../decision-facts.ts";
 import { routeAsk } from "../../gates/input-channel.mjs";
 import { channelFor } from "../channel.ts";
 import type { AsfState, ProjectStateFile } from "../types.ts";
@@ -57,24 +56,6 @@ function drainSteers(prior: Entry[]): Entry[] {
  * Exported for test/test-trace-gate.mjs: this is the gate's whole input, and it
  * shipped untested — which is how it came to resolve testFile against the wrong root.
  */
-export async function untracedMetSpecs(startedAt: string | undefined, root: string): Promise<string[]> {
-  try {
-    const runStart = Date.parse(startedAt || "") || 0;
-    const specs = (await loadProjectSpecs()) || [];
-    return specs
-      .filter((sp) => sp.status === "met")
-      .filter((sp) => {
-        const at = Date.parse(String((sp as { verifiedAt?: string }).verifiedAt || ""));
-        return Number.isFinite(at) && at >= runStart;
-      })
-      .filter((sp) => !validateTrace(sp, root).ok)
-      .map((sp) => sp.id);
-  } catch {
-    /* spec memory unreadable: this item cannot be judged, the rest still is */
-    return [];
-  }
-}
-
 /**
  * A park is asked ONCE. An autonomous run has no PO waiting to answer, so
  * re-parking every settle would be the same endless loop in a different costume.
@@ -180,40 +161,6 @@ function noRunResult(project: string, entries: Entry[], priorCount: number): Set
 }
 
 /**
- * The decision floor's facts, read from the register at settle time.
- *
- * Returns null when the project switched the floor off. A register that cannot
- * be read must not stop the run from closing — the register's own checks report
- * that; the completion gate does not punish it.
- */
-function decisionFacts(state: AsfState) {
-  try {
-    // The register follows the code (ADR-0005). Reading it at the session workspace
-    // meant a session started in a parent repo judged every run against an empty
-    // register while the tool wrote the real one under the project — a floor that
-    // could never fire.
-    const root = measureRootFor(state);
-    const cfg = readProjectConfig(root);
-    if (cfg["gate.decisions.at_settle"] === false) return [];
-    const { records } = registerAt(root, cfg);
-    const touched = relativeTo(root, state.filesTouched || []);
-    const governedTouched = touchedGoverned(touched, records, matchesAny);
-    const ids = [...new Set(governedTouched.map((g: { id: string }) => g.id))];
-    return decisionGaps({
-      sourceChanged: !!state.sourceMutated,
-      governedTouched,
-      cited: runtime.decisionsCited,
-      recorded: runtime.decisionsRecorded,
-      unreadGoverned: ids,
-      read: runtime.decisionsRead,
-      reopens: reopensNow(state.objective, records),
-    });
-  } catch (e) {
-    return [];
-  }
-}
-
-/**
  * Judge a run: the same decision the completion gate makes, in one place.
  *
  * Exported because the agent needs to ask the same question before it claims a run is
@@ -259,7 +206,18 @@ async function judgeAndSettle(ctx: SettleContext, priorCount: number): Promise<S
   const mem = steerLedgerFor(`${project}|${state.runId || "run"}`);
   const decision = await evaluateRun(project, state);
   runtime.lastSettleDecision = decision;
-  appendEvidence({ kind: "gate-verdict", gate: "completion", fired: decision.missing.length > 0, missing: decision.missing });
+  appendEvidence({
+    kind: "gate-verdict",
+    gate: "completion",
+    fired: decision.missing.length > 0,
+    // The gate judged the ledger, so the ledger is what it scanned. Omitting this
+    // made every completion verdict fail validation and vanish into
+    // `asf-evidence-rejected` — 11,052 times in one session. The gate's own verdict
+    // was the one piece of evidence the ledger never held, and the rejection noise
+    // it produced is what makes a real rejected entry impossible to see.
+    scanned: ledger.entries.length,
+    missing: decision.missing,
+  });
 
   if (decision.park) return await handlePark(ctx, decision.park as { reason: string; question: string });
   if (decision.block) return await handleBlock({ ...ctx, mem }, decision as BlockRequest);

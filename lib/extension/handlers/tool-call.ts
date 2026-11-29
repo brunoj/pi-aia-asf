@@ -95,10 +95,27 @@ function emitVerdicts(res: { verdicts?: Array<{ gate: string; fired?: boolean; s
   }
 }
 
+/**
+ * How many times a steer-mode gate may speak in one run.
+ *
+ * One is enough: the steer names its exit, and the completion gate holds the
+ * floor. Repeating it on every subset run is what turned ordinary test-driven
+ * work into 320 interruptions in the corpus.
+ */
+const STEER_BUDGET_PER_RUN = 1;
+
 /** Steer-mode gates never refuse: they queue guidance and let the call run. */
 function emitSteers(res: { steers?: Array<{ gate: string; reason: string }> }): void {
   for (const s of res.steers || []) {
-    appendEvidence({ kind: "steer", gate: s.gate, reason: String(s.reason || "").slice(0, 300) });
+    const n = (runtime.steerFires[s.gate] || 0) + 1;
+    runtime.steerFires[s.gate] = n;
+    appendEvidence({ kind: "steer", gate: s.gate, reason: String(s.reason || "").slice(0, 300), fires: n });
+    // One steer per gate per run. The corpus had 320 `test-subset-without-impact`
+    // steers for the ordinary act of running a single test file — each a different
+    // command, so each a different dedupe key, so the budget never applied. The
+    // first steer carries the exit; the rest are recorded, not repeated. The
+    // completion gate still holds the floor, so nothing is lost by staying quiet.
+    if (n > STEER_BUDGET_PER_RUN) continue;
     queueSteer(`ASF (${s.gate}): ${s.reason}`);
   }
 }
@@ -209,7 +226,7 @@ function runBlockers(toolName: string, input: Input, config: Record<string, unkn
     ctx: {
       suiteRuns,
       dirty: () => gitDirty(),
-      impactStated: runtime.impactStated,
+      impactStated: false,
       trackedPaths: undefined,
       // The publish floor is the settle floor: the LAST full run, green, and
       // started after the last source change — not "any green this session".

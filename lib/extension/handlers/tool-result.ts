@@ -44,11 +44,15 @@ function completeSuiteRun(event: ResultEvent, pending: Record<string, unknown>):
     testCount: derived.testCount,
     root: (derived as Record<string, unknown>).root as string | undefined,
   });
-  appendEvidence({ ...derived });
+  // An emitter that ignores a rejection is how the gate's own verdict vanished
+  // 11,052 times: the entry was refused, the ledger recorded the refusal, and
+  // nothing told the agent that the evidence it thought it had written was gone.
+  const res = appendEvidence({ ...derived });
+  if (!res.ok) reportGateError("suite-run record", new Error(`the ledger refused the suite-run entry: ${res.error}`));
 }
 
 function completeCleanRoom(pending: { package: string; command: string; root?: string }, isError?: boolean): void {
-  appendEvidence({
+  const res = appendEvidence({
     kind: "clean-room",
     package: pending.package,
     result: isError ? "fail" : "pass",
@@ -57,6 +61,7 @@ function completeCleanRoom(pending: { package: string; command: string; root?: s
     ...(pending.root ? { root: pending.root } : {}),
     at: new Date().toISOString(),
   });
+  if (!res.ok) reportGateError("clean-room record", new Error(`the ledger refused the clean-room entry: ${res.error}`));
 }
 
 export function registerToolResultHandler(pi: ExtensionAPI): void {

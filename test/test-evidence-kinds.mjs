@@ -102,12 +102,17 @@ console.log("=== 3. every kind a gate demands has a producer in the shipped pack
   // agreed with instead of caught.
   const coverage = evidenceCoverage(ROOT, ENTRY_KINDS);
   const ledgerSrc = read("lib/gates/ledger.mjs");
+  // The facts moved out of ledger.mjs in 0.21.11; the independent derivation here
+  // must read the same files the shipped module does, or it is agreeing with a
+  // different question.
+  const factsSrc = read("lib/gates/ledger-facts.mjs");
   const settleSrc = read("lib/gates/settle.mjs");
+  const gateSrc = `${ledgerSrc}\n${factsSrc}\n${settleSrc}`;
   const required = new Set(["suite-run", "health-run"]);
-  for (const m of `${ledgerSrc}\n${settleSrc}`.matchAll(/(?:has|kind ===)\s*\(\s*"([a-z-]+)"/g)) required.add(m[1]);
-  for (const m of `${ledgerSrc}\n${settleSrc}`.matchAll(/"([a-z-]+)"/g)) {
+  for (const m of gateSrc.matchAll(/(?:has|kind ===)\s*\(\s*"([a-z-]+)"/g)) required.add(m[1]);
+  for (const m of gateSrc.matchAll(/"([a-z-]+)"/g)) {
     const k = m[1];
-    if (ENTRY_KINDS.includes(k) && new RegExp(`(has|missing|latest|kind ===)[^\\n]*"${k}"`).test(`${ledgerSrc}\n${settleSrc}`)) required.add(k);
+    if (ENTRY_KINDS.includes(k) && new RegExp(`(has|missing|latest|kind ===)[^\\n]*"${k}"`).test(gateSrc)) required.add(k);
   }
   chk("the required set is derived, not hand-waved", required.has("browser-verify") && required.has("health-run"), [...required].join(","));
   chk("the shipped module derives the same required set", [...required].sort().join(",") === [...coverage.required].sort().join(","), coverage.required.join(","));
