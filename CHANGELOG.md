@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.14] — 2026-11-23
+
+A ticket session could still stop the TUI to ask a question.
+
+### The steer described a queue instead of naming the tool
+
+When a run ended with tracked work open, the steer said "park it where a reviewer
+sees it (the needs-input queue)". That is a description the agent has to interpret.
+In a ticket session it has a tool and an item id, and naming them is the difference
+between a steer it can follow and one it has to guess at — so the agent asked in the
+CLI instead, which blocks the session on someone who is not watching it.
+
+`danglingGaps` now takes the input channel and names the park tool and the item:
+`call bmx_request_input on "BMX-42" — that moves it to the needs-input queue where
+the PO answers it; a question typed in the CLI blocks the session on someone who is
+not watching it`. Without a channel it falls back to the generic disposition, and a
+conversation channel names no tool.
+
+`evaluateRun` gained an optional `pi` and passes `channelFor(pi)`; `asf_run_complete`
+threads its `pi` through the same way, so the refusal names the tool too.
+
+### The skill says never to block the TUI
+
+`skills/aia-asf/SKILL.md` gained a hard rule above Phase 0: asking is a last resort,
+never a way to pause; do not end the turn with a question while open work remains you
+could act on. The channel is decided by what the session has — a claimed work item
+plus a registered park tool means park it, never type the question into the CLI. And
+specifically: never stop with a plan half-executed and many points still open to ask
+"shall I proceed?" — proceed.
+
+### Tests
+
+Seven checks in `test-gates.mjs` pin the named steer, the fallback, and that only the
+park move changes. Two in `test-gate-liveness.mjs` pin that the settle caller passes
+`channel` and `tracked` — the same class as the blocker-context check that caught
+`impactStated`. Reverting either fix fails its checks.
+
 ## [0.21.13] — 2026-11-23
 
 A file governed by three decisions was judged against one.

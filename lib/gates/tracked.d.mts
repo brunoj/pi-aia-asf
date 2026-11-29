@@ -33,6 +33,12 @@ export function noteTrackedCall(
   call: { toolName?: string; input?: Record<string, unknown>; matchers?: TrackedMatchers },
 ): "claim" | "resolve" | "park" | "wait" | null;
 
-export function danglingGaps(tracked: TrackedState | undefined): string[];
+export function danglingGaps(
+  tracked: TrackedState | undefined,
+  channel?: import("./input-channel.mjs").InputChannel | null,
+): string[];
+export function dispositions(
+  channel?: import("./input-channel.mjs").InputChannel | null,
+): string[];
 
 export function trackedClear(tracked: TrackedState | undefined): boolean;

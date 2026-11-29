@@ -28,6 +28,29 @@ You are running the **Ai Applied Agentic Software Factory**. This skill codifies
 
 ---
 
+## Hard rule — never block the TUI for input
+
+**Asking is a last resort, never a way to pause.** Do not end the turn with a question
+while open work remains that you could still act on. Do that work first, then ask about
+what is genuinely left.
+
+**The channel is decided by what the session has, not by habit.** Look at the tools
+registered in this session:
+
+| Session state | Where a request for input goes |
+|---|---|
+| A work item is claimed **and** a park tool is registered (e.g. `bmx_request_input`) | **Park the item.** That moves it to the needs-input queue where the PO answers it. Never type the question into the CLI — it blocks the session on someone who is not watching it, and the ticket system has a queue built for exactly this. |
+| No work item claimed, or no park tool registered | Ask **once**, plainly, and keep going with everything that does not depend on the answer. |
+
+**Parking is a marker, not a stop.** After parking, continue with the work that does not
+depend on the answer. A run does not end because it parked something.
+
+**Never do this:** stop with a plan half-executed and many points still open, to ask
+"shall I proceed?" — proceed. The only legitimate halts are an irreversible action with
+no safe path, a credential you cannot obtain, and a deliverable-shaping either/or.
+
+---
+
 ## Phase 0 — Classify the work (gate)
 
 Determine the work type **and scale**. If it is not ASF work, **do not run the factory** — just help normally.

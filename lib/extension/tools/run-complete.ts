@@ -34,7 +34,7 @@ function details() {
   };
 }
 
-async function completeRun(note: string) {
+async function completeRun(note: string, pi?: ExtensionAPI) {
   const project = projectName();
   const file = await loadState(project);
   const state = file.current;
@@ -45,7 +45,9 @@ async function completeRun(note: string) {
     };
   }
 
-  const decision = await evaluateRun(project, state);
+  // `pi` is passed so the refusal names the park tool when the session has one:
+  // a ticket session that is told "park it" without a tool name asks in the CLI.
+  const decision = await evaluateRun(project, state, pi);
   const missing = decision.missing || [];
   if (missing.length > 0) {
     // Refusing is the whole point: this is the gate's own verdict, not a formality.
@@ -88,7 +90,7 @@ export function registerRunCompleteTool(pi: ExtensionAPI): void {
 
     async execute(_toolCallId: string, params: { note?: unknown }) {
       const note = typeof params?.note === "string" ? params.note.trim() : "";
-      const { text, res } = await completeRun(note);
+      const { text, res } = await completeRun(note, pi);
       return { content: [{ type: "text" as const, text }], details: res };
     },
   });

@@ -168,7 +168,7 @@ function noRunResult(project: string, entries: Entry[], priorCount: number): Set
  * the drift shows up as a run the agent closed and the gate still thinks is open —
  * which is how a run from three days ago was still being carried into new work.
  */
-export async function evaluateRun(project: string, state: AsfState) {
+export async function evaluateRun(project: string, state: AsfState, pi?: ExtensionAPI) {
   // Only a passing test that STARTED after the last source change validates it.
   const since = typeof state.lastMutationAt === "number" ? state.lastMutationAt : 0;
   const testRunRecorded = suiteRuns.some((r) => r.exitCode === 0 && (r.at ?? 0) >= since);
@@ -194,6 +194,11 @@ export async function evaluateRun(project: string, state: AsfState) {
     sourceMutated: !!state.sourceMutated,
     testRunRecorded,
     tracked: runtime.tracked,
+    // Where a legitimate question belongs, resolved from the tools the host reports.
+    // With a ticket claimed and a park tool registered this is a work-item channel,
+    // and the dangling-work steer then names the tool and the item instead of
+    // describing a queue. Without one it is the conversation, and the steer says so.
+    channel: channelFor(pi as unknown as Parameters<typeof channelFor>[0]),
     decisionGaps: decisionFacts(state),
     // Which checkout the suite has to have run in. Without it a green suite in one
     // project of a multi-checkout session satisfied another project's gate.
@@ -204,7 +209,7 @@ export async function evaluateRun(project: string, state: AsfState) {
 async function judgeAndSettle(ctx: SettleContext, priorCount: number): Promise<SettleResult> {
   const { project, file, state, entries } = ctx;
   const mem = steerLedgerFor(`${project}|${state.runId || "run"}`);
-  const decision = await evaluateRun(project, state);
+  const decision = await evaluateRun(project, state, ctx.pi);
   runtime.lastSettleDecision = decision;
   appendEvidence({
     kind: "gate-verdict",

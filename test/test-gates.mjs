@@ -27,7 +27,7 @@ import { deriveSuiteRun } from "../lib/gates/suite-runs.mjs";
 import { createAuthority, renderAuthority, PROMOTION_RULE } from "../lib/gates/authority.mjs";
 import { decideSettlement, renderCompletionGate, MAX_STEERS, steerFingerprint, agentClosable, splitGaps, classifyPark, REPEAT_LIMIT, MAX_RUN_STEERS } from "../lib/gates/settle.mjs";
 import { loadDeclarations, assertSignalsExist, validateTrigger, renderRules } from "../lib/gates/declarations.mjs";
-import { createTracked, noteTrackedCall, danglingGaps, trackedClear, DISPOSITIONS, matchersFromConfig } from "../lib/gates/tracked.mjs";
+import { createTracked, noteTrackedCall, danglingGaps, trackedClear, DISPOSITIONS, dispositions, matchersFromConfig } from "../lib/gates/tracked.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -539,6 +539,21 @@ check("the sentence that broke the loop IS recognised as a wait", trWait.waits.i
 const waitGap = danglingGaps(trWait)[0] || "";
 check("a narrated wait is named as not-a-state", /not a state ASF recognises/.test(waitGap), waitGap.slice(0, 120));
 check("and all three dispositions are offered", DISPOSITIONS.every((d) => waitGap.includes(d.slice(0, 24))), waitGap.slice(0, 160));
+
+// The PO's rule: with a ticket claimed, a question typed into the CLI blocks the
+// session on someone who is not watching it. "Park it where a reviewer sees it" is a
+// description the agent has to interpret; naming the tool and the item is an action
+// it can take. The channel is derived from the tools the session actually has, so
+// this is also how ASF knows whether the Betamaxx plugin is installed.
+const chWork = { kind: "work-item", tool: "bmx_request_input", item: "BMX-42", others: [] };
+const named = danglingGaps(trWait, chWork)[0] || "";
+check("with a park channel the steer names the tool", named.includes("bmx_request_input"), named.slice(0, 160));
+check("and the item it parks", named.includes("BMX-42"), named.slice(0, 160));
+check("and says why the CLI is the wrong channel", /blocks the session/.test(named), named.slice(0, 220));
+check("NEGATIVE: no channel falls back to the generic disposition", !danglingGaps(trWait)[0].includes("bmx_request_input"));
+check("NEGATIVE: a conversation channel names no tool", !danglingGaps(trWait, { kind: "conversation", reason: "no work item is claimed" })[0].includes("bmx_request_input"));
+check("dispositions() keeps all three moves", dispositions(chWork).length === 3 && dispositions(null).length === 3);
+check("and only the park move changes", dispositions(chWork)[1] === DISPOSITIONS[1] && dispositions(chWork)[2] === DISPOSITIONS[2]);
 
 const trResolved = createTracked();
 noteTrackedCall(trResolved, { toolName: "bmx_claim", input: { ticket_id: "BMX-1" } });

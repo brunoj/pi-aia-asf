@@ -34,6 +34,13 @@ export function decideSettlement(
     untracedMet?: string[];
     /** Tracked work opened this session; dangling items are a gap. */
     tracked?: import("./tracked.mjs").TrackedState;
+    /**
+     * Where a legitimate question belongs. When it is a work-item channel the
+     * dangling-work steer names the park tool and the item instead of describing a
+     * queue — with a ticket claimed, a question typed into the CLI blocks the session
+     * on someone who is not watching it.
+     */
+    channel?: import("./input-channel.mjs").InputChannel | null;
     /** Pre-computed decision floor gaps (see lib/gates/decisions.mjs). */
     decisionGaps?: { gate?: string; gap: string; remedy: string }[];
   },

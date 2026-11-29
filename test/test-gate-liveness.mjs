@@ -183,6 +183,20 @@ chk("the blockers read at least one context field", ctxReads.size > 0, [...ctxRe
 chk("every context field a blocker reads is set by the caller", unset.length === 0,
   unset.length ? `never set: ${unset.join(", ")}` : "no gate depends on a flag nothing writes");
 
+// The same question for the settle gate's options. `channel` is the one that
+// matters most: without it the dangling-work steer says "park it where a reviewer
+// sees it" instead of naming the tool, and in a ticket session the agent then asks
+// in the CLI — which blocks the session on someone who is not watching it.
+const settleOpts = new Set();
+walk(parse("lib/extension/handlers/settle.ts"), (n) => {
+  if (!ts.isCallExpression(n)) return;
+  if (n.expression.getText() !== "decideSettlement") return;
+  const arg = n.arguments[1];
+  if (arg && ts.isObjectLiteralExpression(arg)) propsOf(arg).names.forEach((x) => settleOpts.add(x));
+});
+chk("the settle caller passes the input channel", settleOpts.has("channel"), [...settleOpts].sort().join(", "));
+chk("and the tracked work it judges", settleOpts.has("tracked"));
+
 // ─── 3. No module-level flag is exported and never assigned ────────────────
 
 console.log("\n── 3. No exported flag is declared and never written");
