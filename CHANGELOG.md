@@ -5,6 +5,26 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.13] — 2026-11-23
+
+A file governed by three decisions was judged against one.
+
+### `touchedGoverned` returned the first match per file
+
+`accepted.find(...)` returns one decision. So when a file was governed by several —
+`lib/extension/run.ts` by ADR-0004 and ADR-0005, `lib/extension/state.ts` by ADR-0001 and
+ADR-0010 — the gate routed the first and silently dropped the rest. The completion gate
+never asked for ADR-0005 or ADR-0010 on this repo, and would not have asked however many
+times the run touched those files.
+
+Found while closing a steer: after the 0.21.12 glob fix, the gate named ADR-0002 and I
+checked which decisions the touched files actually govern. The answer was six; the gate
+could see four.
+
+A decision that is never routed is a decision that is never enforced. `touchedGoverned`
+now returns every accepted decision that governs each file. Five checks in
+`test/test-decisions.mjs`; reverting to `find` fails one.
+
 ## [0.21.12] — 2026-11-23
 
 A decision that names a function was never enforced.

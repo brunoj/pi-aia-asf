@@ -17,6 +17,7 @@ import {
 } from "../lib/home.mjs";
 import { parseFrontMatter, serializeFrontMatter } from "../lib/decisions/parse.mjs";
 import { globToRe, matchesAny } from "../lib/decisions/glob.mjs";
+import { touchedGoverned } from "../lib/gates/decisions.mjs";
 import { validateRecord, validateRegister, STATUSES } from "../lib/decisions/schema.mjs";
 import {
   loadRegister, writeRecord, updateRecord, nextNumber, renderIndex, indexForCard, governing, fileNameFor,
@@ -187,6 +188,25 @@ section("applies_to globs route a decision to a file");
   check("a symbol-scoped glob still refuses another file", !matchesAny("lib/extension/run.ts", ["lib/extension/state.ts#archiveRun"]));
   check("a symbol-scoped glob keeps its wildcards", matchesAny("lib/gates/settle.mjs", ["lib/gates/**#decideSettlement"]));
   check("a leading # is not a symbol", !matchesAny("lib/x.mjs", ["#archiveRun"]));
+}
+
+// ─── 3b. Every governing decision, not the first one ───────────────────────
+section("a file governed by several decisions reports all of them");
+
+{
+  const recs = [
+    { id: "ADR-0001", status: "accepted", decision: "one", applies_to: ["lib/state.ts#archiveRun"] },
+    { id: "ADR-0002", status: "accepted", decision: "two", applies_to: ["lib/state.ts#mergeMonotonic"] },
+    { id: "ADR-0003", status: "accepted", decision: "three", applies_to: ["lib/other.ts"] },
+    { id: "ADR-0004", status: "proposed", decision: "four", applies_to: ["lib/state.ts"] },
+  ];
+  const hits = touchedGoverned(["lib/state.ts"], recs, matchesAny);
+  const ids = hits.map((h) => h.id).sort();
+  check("both accepted decisions on one file are reported", ids.join(",") === "ADR-0001,ADR-0002", ids.join(","));
+  check("a decision on another file is not", !ids.includes("ADR-0003"));
+  check("a proposed decision never governs", !ids.includes("ADR-0004"));
+  check("each hit names the file it came from", hits.every((h) => h.file === "lib/state.ts"));
+  check("no touched files means no hits", touchedGoverned([], recs, matchesAny).length === 0);
 }
 
 // ─── 4. Validation — fire and near-miss ────────────────────────────────────
