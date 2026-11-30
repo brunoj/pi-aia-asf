@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.20] - 2026-11-30
+
+### Added
+
+- (describe changes for 0.21.20)
+
 ## [0.21.19] - 2026-11-30
 
 The delivery report was a decoration, and three gate modules were never called.
