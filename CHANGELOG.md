@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.18] - 2026-11-30
+
 Two mechanisms that existed and nothing invoked.
 
 ### Gate authority was a ladder with no rungs
