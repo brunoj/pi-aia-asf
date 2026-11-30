@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.16] - 2026-11-30
+
+### Added
+
+- (describe changes for 0.21.16)
+
 ## [0.21.15] - 2026-11-30
 
 A decision cited in an `edit` call was never credited.
