@@ -33,7 +33,7 @@ export interface Authority {
       blocksThisRun?: number;
       budgets?: { falsePositiveBudget?: number; blocksPerRunBudget?: number };
     },
-  ): { demote: boolean; reasons: string[]; report?: string | null; error?: string | null };
+  ): { demote: boolean; reasons: string[]; report?: string | null; error?: string | null; transition?: GateTransition | null };
   recordVerdict(gate: string, v: { fired: boolean; confirmedFalse?: boolean; source?: string }): Record<string, unknown>;
 }
 export function createAuthority(store?: { transitions: GateTransition[] }): Authority;

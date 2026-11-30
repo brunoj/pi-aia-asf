@@ -3,8 +3,12 @@
  * Each answers a question with something measured, not something asserted.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import fs from "node:fs";
 import { projectName } from "../paths.ts";
 import { loadState } from "../state.ts";
+import { loadProjectSpecs } from "../specs.ts";
 import { ledger, authority, gateStats } from "../gate-state.ts";
 import { runtime } from "../runtime.ts";
 import { cardFor, collectMeasurements, currentScale, extensionDir, measureRoot, measureRootSync } from "../run.ts";
@@ -106,13 +110,52 @@ export function cmdConfig(args: string[]): string {
 }
 
 /** The delivery report is ASSEMBLED from what was observed; a gap stays a gap. */
-export function cmdReport(args: string[]): string {
+/**
+ * The task's own artifacts — the documents whose claims about the code drift.
+ *
+ * Only what THIS task wrote: a repo-wide documentation scan presumes the docs
+ * exist and are maintained, and produces permanent noise that gets switched off.
+ * A missing artifact is simply absent; `checkDrift` reports an unreadable one as
+ * examined-nothing rather than clean.
+ */
+function taskArtifacts(root: string): Array<{ path: string; text: string }> {
+  const out: Array<{ path: string; text: string }> = [];
+  for (const rel of [".asf/PLAN.md", "PLAN.md"]) {
+    try {
+      out.push({ path: rel, text: readFileSync(join(root, rel), "utf-8") });
+      break;
+    } catch {
+      /* absent is absent */
+    }
+  }
+  return out;
+}
+
+/**
+ * `/asf report` — the delivery report, with every Definition-of-Done tick
+ * computed from what the harness recorded.
+ *
+ * It used to pass only the ledger and the authority, so the DoD section rendered
+ * a hardcoded table: eight `✓ verified by the harness` lines whatever the session
+ * had done. The evidence the checks need (the project root, the task's specs, its
+ * artifacts, whether a web surface was touched, when the code last changed) is
+ * gathered here — the report cannot compute a tick from data it was never given.
+ */
+export async function cmdReport(args: string[]): Promise<string> {
   if (args[1] === "--checklist") return renderChecklist();
+  const root = await measureRoot();
+  const specs = (await loadProjectSpecs()) || [];
   return renderDeliveryReport({
     ledger,
     authority,
     gateStats,
     completion: runtime.lastSettleDecision || { missing: [] },
+    root,
+    specs,
+    artifacts: taskArtifacts(root),
+    fs,
+    webTouched: !!runtime.webTouched,
+    lastMutationAt: runtime.lastMutationAt,
   });
 }
 

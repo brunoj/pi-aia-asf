@@ -294,7 +294,11 @@ export async function run({ extDir }) {
     chk('SKILL.md anti-patterns name the green-suite blind spot', skillMd.includes('never populated the table the change destroys'));
     chk('the scan is framed as a tripwire, not a passed check', (skillMd + read('06m-antipatterns.md') + read('06j-data-model.md')).includes('tripwire'));
 
-    chk('the emitted QA checklist carries the model line', indexTs.includes('key: "model"') && indexTs.includes('invariant + non-effect tests'));
+    // The checklist is one list now (`lib/gates/report.mjs` DOD_ITEMS); the second
+    // vocabulary in types.ts was removed because two lists of one checklist is how
+    // an item disappears from both.
+    const dodSrc = fs.readFileSync(path.join(extDir, 'lib', 'gates', 'report.mjs'), 'utf8');
+    chk('the emitted QA checklist carries the model line', dodSrc.includes('id: "model"') && dodSrc.includes('invariant + non-effect tests'));
 
     // Boundary: the guard stays general. Model knowledge lives on the ASF side;
     // what crosses to the loop guard is the specification, never the check.

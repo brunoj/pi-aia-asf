@@ -141,6 +141,11 @@ check("each row shows the current value", rows.every((r) => typeof r.currentValu
 check("each row shows where the value came from", rows.every((r) => ["default", "project", "calibrated", "override", "no-default"].includes(r.origin)));
 check("each row shows its band", rows.every((r) => typeof r.band === "string"));
 check("each row shows its source", rows.every((r) => /source:/.test(r.description)));
+check("a consumed row says which file reads it", /read by: lib\/gates\/authority\.mjs/.test(rows.find((r) => r.id === "gate.blocksPerRunBudget").description));
+check("an unconsumed row says it changes nothing", /NOT CONSUMED/.test(rows.find((r) => r.id === "bench.samples").description));
+check("and it is flagged as unconsumed in the model", rows.find((r) => r.id === "bench.samples").consumed === false);
+check("a consumed row is flagged as consumed", rows.find((r) => r.id === "gate.blocksPerRunBudget").consumed === true);
+check("a non-adaptive rule is not called unconsumed", rows.find((r) => r.id === "valid.scannedZeroIsPass").consumed === true);
 check("the configured value is visible as configured", rows.find((r) => r.id === "bench.samples").origin === "project");
 check("the calibrated budget is visible as calibrated", rows.find((r) => r.id === "perf.cheapBudgetSeconds").origin === "calibrated");
 check("non-adaptive rows are shown but have no cycle values", rows.filter((r) => r.nonAdaptive).every((r) => r.values === undefined));
@@ -150,9 +155,16 @@ section("parameter-consumed guard — no unused knobs");
 const junk = { "gate.doesNotExist": true, "bench.samples": 30 };
 const consumedProblems = assertParametersAreConsumed(junk, { knownGates: [...new Set(Object.values(PARAMS).map((p) => p.gate))] });
 check("an unknown key in a config file is reported", consumedProblems.some((p) => /not in the parameter table/.test(p)), consumedProblems.join("; "));
-check("a known key is not reported", !consumedProblems.some((p) => p.startsWith("bench.samples")));
+// The guard used to derive `knownGates` from the table itself, so every gate name
+// was by definition known and the check could never fail. It now asks the only
+// question that matters: does any code READ this key?
+check("a consumed key is not reported", !consumedProblems.some((p) => p.startsWith("gate.blocksPerRunBudget")));
+check("a knob nothing reads IS reported", consumedProblems.some((p) => /^bench\.samples: declared but no gate reads it/.test(p)), consumedProblems.join("; "));
+check("and the report says what to do about it", consumedProblems.some((p) => /Wire it to the gate that would read it, or delete it/.test(p)));
+check("a non-adaptive validity rule is exempt — it is not a knob", !consumedProblems.some((p) => p.startsWith("valid.scannedZeroIsPass")));
 check("a key whose gate no longer exists is reported", assertParametersAreConsumed({ "bench.samples": 30 }, { knownGates: ["some-other-gate"] }).some((p) => /no longer exists/.test(p)));
-check("a parameter with no consuming gate is reported", assertParametersAreConsumed({}).length === 0);
+check("the guard can actually fail", assertParametersAreConsumed({}).length > 0);
+check("and it names every unconsumed knob", assertParametersAreConsumed({}).filter((p) => /no gate reads it/.test(p)).length === 10, String(assertParametersAreConsumed({}).filter((p) => /no gate reads it/.test(p)).length));
 // The guard must keep its teeth: the flag that exempts a parameter from a band
 // is the same flag that forbids it from shipping a default, so a fabricated
 // number cannot smuggle itself in as "no default needed".
@@ -176,10 +188,13 @@ check("--get lists every parameter with its origin", cli({ action: "get", projec
 check("--get on one key shows value and origin", /\[project\]/.test(cli({ action: "get", key: "bench.samples", projectDir: tmp })));
 check("--explain shows the derivation", /source\s+:/.test(cli({ action: "explain", key: "scan.queryBudgetPerRequest", projectDir: tmp })));
 check("--set validates before writing", /refused/.test(cli({ action: "set", key: "bench.samples", value: "lots", projectDir: tmp })));
-check("--set writes a valid value", /wrote bench\.samples = 25/.test(cli({ action: "set", key: "bench.samples", value: "25", projectDir: tmp })));
-check("and it lands on disk", readProjectConfig(tmp)["bench.samples"] === 25);
+// Writing a value nothing reads is a lie the config file then carries forever.
+check("--set refuses a knob no gate reads", /refused: bench\.samples is declared but no gate reads it/.test(cli({ action: "set", key: "bench.samples", value: "25", projectDir: tmp })));
+check("and nothing lands on disk", readProjectConfig(tmp)["bench.samples"] === 45);
+check("--set still writes a knob that IS read", /wrote gate\.blocksPerRunBudget = 4/.test(cli({ action: "set", key: "gate.blocksPerRunBudget", value: "4", projectDir: tmp })));
+check("and that one lands on disk", readProjectConfig(tmp)["gate.blocksPerRunBudget"] === 4);
 check("--unset falls back to the general default", /general default/.test(cli({ action: "unset", key: "bench.samples", projectDir: tmp })));
-check("--check reports a consistent configuration", /consistent/.test(cli({ action: "check", projectDir: tmp })));
+check("--check reports the unconsumed knobs instead of claiming consistency", /declared but no gate reads it/.test(cli({ action: "check", projectDir: tmp })));
 
 fs.writeFileSync(configPath(tmp), "{ not json");
 const broken = readProjectConfig(tmp);

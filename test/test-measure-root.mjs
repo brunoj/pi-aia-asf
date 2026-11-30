@@ -141,8 +141,11 @@ export async function run({ loadTs, events, invokeCommand }) {
 
     await toolCall("edit", { path: path.join(t.parent, "p.mjs") });
     const inParent = await asfText("config --check");
+    // The intent is that the CHILD's bad key is not blamed on the parent — not that
+    // the parameter table has no problems of its own (it reports the knobs no gate
+    // reads, which is a fact about the table, not about either project).
     chk("NEGATIVE: with the work in the parent, the child's bad config is not blamed on it",
-      /configuration is consistent/.test(inParent), inParent.slice(0, 70));
+      !/not_a_real_gate/.test(inParent), inParent.slice(0, 70));
     const planParent = await runApprove();
     chk("NEGATIVE: and a missing plan is reported against the PARENT, not the child",
       /No PLAN\.md found/.test(planParent) && !/child/.test(planParent), planParent.slice(0, 80));
@@ -155,7 +158,7 @@ export async function run({ loadTs, events, invokeCommand }) {
     process.chdir(fresh);
     __clearProjectCache();
     const idle = await asfText("config --check");
-    chk("with nothing touched yet, the session root is the project", /configuration is consistent/.test(idle), idle.slice(0, 70));
+    chk("with nothing touched yet, the session root is the project", !/not_a_real_gate/.test(idle), idle.slice(0, 70));
     process.chdir(prevFresh);
     fs.rmSync(fresh, { recursive: true, force: true });
 

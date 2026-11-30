@@ -54,8 +54,12 @@ check("every item names what enforces it", DOD_ITEMS.every((i) => !!i.enforcedBy
 check("hard items are labelled as hard", /hard — cannot be declared done/.test(report));
 check("self-attested items are labelled as never a blocker", /self-attested — an expectation, never a blocker/.test(report));
 check("a self-attested item is not rendered as verified", !/✓ \*\*Documents that describe changed behaviour/.test(report));
-check("a harness-verified item is rendered as verified", /✓ \*\*Full test suite passes/.test(report));
-check("the legend explains the marks", /verified by the harness from observed traffic/.test(report));
+check("a harness-verified item is rendered as verified", /✓ \*\*Full test suite green/.test(report));
+// The old legend said "✓ verified by the harness from observed traffic" and was
+// printed unconditionally — including for a session that observed nothing. The
+// legend now states the rule it actually follows, and the counts are computed.
+check("the legend explains the marks", /A tick is only ever computed from recorded evidence/.test(report));
+check("and the legend counts each state", /\d+ verified · \d+ not observed · \d+ not applicable · \d+ attested/.test(report));
 
 section("gaps stay visible as gaps");
 const emptyLedger = createLedger();
@@ -135,7 +139,7 @@ check("an acceptance alone does not close a Medium — it needs a ticket", mediu
 
 section("the emitted QA checklist");
 const checklist = renderChecklist();
-check("the checklist carries the model line", /Model decision recorded/.test(checklist));
+check("the checklist carries the model line", /Model \(06j\)/.test(checklist));
 check("every checklist item shows its class", (checklist.match(/class [HMS] /g) || []).length === DOD_ITEMS.length);
 check("and names its enforcer", /enforced by /.test(checklist));
 

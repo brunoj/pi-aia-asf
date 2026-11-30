@@ -7,6 +7,88 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+The delivery report was a decoration, and three gate modules were never called.
+
+### The Definition of Done rendered ticks nobody computed
+
+`DOD_ITEMS` carried a hardcoded `verified: true` on eight items, so an empty session
+and a finished one rendered the same eight `✓ verified by the harness` lines. A tick
+nobody computed is worse than no tick — it reads as coverage, and it was the exact
+failure `report.mjs`'s own doc comment forbids ("the report does not convert an
+absence into a green tick").
+
+Every item now carries a check and the tick is computed from the ledger. Four states,
+each with a reason on the line:
+
+- `✓ verified` — evidence exists and says the item holds
+- `? not observed` — the item applies and nothing was measured
+- `– not applicable` — the item does not apply to this run
+- `⚑ attested` — no producer exists in this install
+
+`attested` is not a pass and not a failure. It is the honest name for an item ASF
+cannot check, and it is why the report can be trusted about the ones it can.
+
+### Three gate modules existed and nothing invoked them
+
+`lib/gates/drift.mjs` (192 lines), `lib/gates/measurement.mjs` (223) and
+`lib/gates/acceptance.mjs` (110) were tested in isolation and called from nowhere —
+the `impactStated` shape, three times over. They are now the producers behind the
+`docs`, `perf` and `security` items: drift checks the claims the task's own artifacts
+make about the code, the measurement contract checks the task's own specs for a bare
+`p95 < 2s`, and the acceptance rules validate a security acceptance when findings
+exist. Wiring `docs` also exposed a second bug: the class-S short-circuit returned
+before calling the check, so `checkDocs` stayed dead even after it was wired.
+
+### A staleness check that could never fire
+
+`greenFullRun` compared `run.at` — an ISO string on ledger entries — with a
+millisecond number. `"2026-11-24T…" < 1796046279065` converts the string to a number,
+gets `NaN`, and `NaN < x` is false. The check was present and inert. Both shapes are
+now parsed, and the test pins the ISO one because that is what production produces.
+
+### The parameter table had knobs that did nothing, and a guard that could not fail
+
+Fourteen of sixteen parameters were never read by any code. `assertParametersAreConsumed`
+derived `knownGates` from the table itself, so every gate name was by definition known
+and the check could never fail — a guard that cannot fail is the same shape as a gate
+that cannot fire.
+
+Each parameter now declares `consumedBy`, the file that reads it. `null` is allowed and
+reported: `/asf config --check` names every knob no gate reads, the settings screen says
+`NOT CONSUMED — setting it changes nothing`, and `--set` refuses it rather than writing
+a value the config file would carry forever. Non-adaptive parameters are exempt by
+design — they are the method's validity rules, not knobs.
+
+### One checklist, not two
+
+`QA_CHECKLIST` in `types.ts` (fourteen items, rendered as `[ ]` boxes nobody filled) and
+`DOD_ITEMS` in `report.mjs` (ten items, rendered with ticks nobody computed) were two
+vocabularies for one checklist — which is how an item disappears from both. There is
+now one list of eighteen items, and `/asf verify` renders the computed state instead of
+empty boxes.
+
+### Smaller fixes
+
+- `checkDemotion` recorded a hand-built `{gate, to, reason}` instead of the transition
+  `checkBudget` produced, so the transcript could not say what the gate was demoted
+  FROM. The real object travels with the verdict now.
+- `reportGaps` was a gate fed by a `reportFields` option no caller ever passed, so it
+  could never fire. The report renders whatever evidence exists and says what is
+  missing, so the gate's premise is gone with it.
+- `refreshIndex` was exported and never called; the two call sites that duplicated its
+  body now use it.
+- The health-run entry records `skippedMetrics` (the metric keys that did not measure),
+  so the report can tell "the model metric did not apply" from "it was never run".
+
+### Tests
+
+`test/test-dod-checks.mjs` is new: 94 checks across sixteen sections, every check
+exercised in both directions. Mutation-tested — reverting the class-S fix fails 3,
+hardcoding the tick fails 5, restoring the raw timestamp comparison fails 2, dropping
+root scoping fails 1, ignoring health staleness fails 2, removing the consumption guard
+fails 6, letting `--set` write an unconsumed knob fails 3, unmarking the screen fails 2,
+and dropping the demotion transition fails 2.
+
 ## [0.21.18] - 2026-11-30
 
 Two mechanisms that existed and nothing invoked.

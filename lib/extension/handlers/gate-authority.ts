@@ -64,5 +64,9 @@ export function checkDemotion(pi: ExtensionAPI, gate: string, config: Record<str
     },
   });
   if (!check.demote || !check.report) return;
-  appendTransition(pi, { gate, to: "demoted", reason: check.reasons.join("; ") });
+  // `checkBudget` already recorded the transition in the authority log. Recording a
+  // hand-built `{gate, to, reason}` here instead of the real object dropped `from`,
+  // `at` and `evidence` — so the transcript could not say what the gate was demoted
+  // FROM, which is the one thing a power change has to make visible.
+  appendTransition(pi, check.transition || { gate, to: "demoted", reason: check.reasons.join("; ") });
 }

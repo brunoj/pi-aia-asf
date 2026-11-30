@@ -35,7 +35,6 @@ export function decideSettlement(
     lastMutationAt?: number;
     sourceMutated?: boolean;
     testRunRecorded?: boolean;
-    reportFields?: string[];
     untracedMet?: string[];
     /** Tracked work opened this session; dangling items are a gap. */
     tracked?: import("./tracked.mjs").TrackedState;

@@ -19,7 +19,12 @@ interface HealthResult {
   text: string;
   healthy: boolean;
   exitCode: number;
-  rows?: unknown[];
+  /**
+   * Per-metric rows. The keys whose status is neither pass nor fail are the ones
+   * that did not measure — the delivery report reads them to tell "not applicable"
+   * from "not observed", so the shape is named rather than `unknown[]`.
+   */
+  rows?: Array<{ key: string; status: string }>;
   /** Metrics actually measured (pass+fail). Skipped and error rows are NOT in it. */
   ran?: number;
   skipped?: number;

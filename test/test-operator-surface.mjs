@@ -60,7 +60,8 @@ export async function run({ extDir }) {
   chk("06b Rule 12 requires operator-facing consumption", qa.includes("## Rule 12 — Test the OPERATOR-FACING OUTCOME"));
   chk("an unconsumed feature is dead code", /dead code/.test(qa));
   chk("the DoD line exists in SKILL.md", skill.includes("every delivered feature consumed by a\n  real surface"));
-  chk("the gate is registered in the extension", index.includes('key: "surface"'));
+  // The checklist is one list now (`lib/gates/report.mjs` DOD_ITEMS).
+  chk("the gate is registered in the extension", fs.readFileSync(path.join(extDir, "lib", "gates", "report.mjs"), "utf8").includes('id: "surface"'));
 
   console.log("=== 4. the surface cannot rot silently ===");
   chk("a parameter may exist only if it is honoured", /may exist only if/.test(cfg));

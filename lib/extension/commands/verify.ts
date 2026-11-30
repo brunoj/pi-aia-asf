@@ -9,7 +9,10 @@ import { projectName, runRoot } from "../paths.ts";
 import { measureRoot } from "../run.ts";
 import { loadState } from "../state.ts";
 import { loadProjectSpecs, validateTrace } from "../specs.ts";
-import { QA_CHECKLIST, type SpecItem } from "../types.ts";
+import { type SpecItem } from "../types.ts";
+import { renderDod } from "../../gates/report.mjs";
+import { ledger } from "../gate-state.ts";
+import { runtime } from "../runtime.ts";
 import { setPhase } from "./session.ts";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 
@@ -75,15 +78,31 @@ async function healthSection(): Promise<string[]> {
   return lines;
 }
 
-function checklistSection(): string[] {
+/**
+ * The Definition of Done, COMPUTED.
+ *
+ * This used to print fourteen `[ ]` boxes. A box nobody fills is not a checklist,
+ * it is a decoration: the agent ticked it in prose and nothing read the tick. The
+ * same section `/asf report` renders is emitted here, so every item carries the
+ * state the harness can actually prove — `✓ verified`, `? not observed`,
+ * `– not applicable`, or `⚑ attested` for the items with no producer in this
+ * install. An item that cannot be checked says so instead of asking to be ticked.
+ */
+function checklistSection(root: string, specs: Array<{ id?: string; requirement?: string }>): string[] {
   const lines = [
-    "\nDefinition of Done checklist (references/06b-testing-qa.md Rule 10):",
-    "Read references/06b-testing-qa.md. Confirm EACH item with concrete evidence",
-    "(command output, file list, screenshot). Do not tick anything you did not run.",
+    "\nDefinition of Done (references/06b-testing-qa.md Rule 10) — computed from this session's evidence:",
+    "",
+    renderDod({
+      ledger,
+      root,
+      specs,
+      artifacts: [],
+      webTouched: !!runtime.webTouched,
+      lastMutationAt: runtime.lastMutationAt,
+    }),
     "",
   ];
-  QA_CHECKLIST.forEach((c, i) => lines.push(`  ${i + 1}. [ ] ${c.label}`));
-  lines.push("\nThen run get_task_specs and close every spec with update_spec_status.");
+  lines.push("Then run get_task_specs and close every spec with update_spec_status.");
   lines.push("Unverifiable → 'partial' + ask the user. Never self-certify.");
   return lines;
 }
@@ -107,10 +126,12 @@ export async function cmdVerify(ctx: ExtensionCommandContext): Promise<string> {
     `ASF verification gate (${project}) — Definition of Done.`,
     scaleLine(scale),
   ];
+  const root = await measureRoot();
   if (scale === "large") {
     lines.push("\nSPEC-TO-CODE TRACEABILITY (M1 — large work):", ...(await traceabilitySection()));
     lines.push(...(await healthSection()));
   }
-  lines.push(...checklistSection());
+  const specs = (await loadProjectSpecs()) || [];
+  lines.push(...checklistSection(root, specs));
   return lines.join("\n");
 }

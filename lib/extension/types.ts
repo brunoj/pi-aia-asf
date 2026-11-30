@@ -68,23 +68,15 @@ export interface AsfState {
   parked?: { reason: string; question: string; at: string };
 }
 
-/** Definition-of-done checks (references/06b-testing-qa.md, Rule 10). */
-export const QA_CHECKLIST: Array<{ key: string; label: string }> = [
-  { key: "build", label: "Typecheck/build passes" },
-  { key: "tests", label: "Full test suite green (not a subset) — the gate; Rule 19 never relaxes this checkbox" },
-  { key: "regression", label: "Regression test added for every bug fixed this cycle" },
-  { key: "triggers", label: "Triggers AND non-triggers tested for conditional behavior" },
-  { key: "artifact", label: "Shipped artifact inspected and clean-room installed — performed by the release pipeline (`npm run release` → verify-published), which ASF records when it runs; a run that never ran it has no clean-room evidence to claim" },
-  { key: "observable", label: "Observable end state verified as a user would experience it" },
-  { key: "browser", label: "Every interface the change TOUCHES exercised through a real browser during the build (06b Rule 9) — page + action + assertion named; n/a with reason if none" },
-  { key: "specs", label: "Every MUST spec 'met' with concrete evidence" },
-  { key: "trace", label: "Spec-to-code traceability: every met spec has outcome → codePath → test" },
-  { key: "code-health", label: "Code Health Gate measured and passed — or it is reported as NOT MEASURED (gate disabled in the project config, or no metric could run) with the reason shown; a gate that did not run is never drawn as a tick" },
-  { key: "model", label: "Model (06j): every relationship the change touches has a written ownership declaration; store writes have invariant + non-effect tests (06g §3); /asf health model level passes or its findings are accepted with a reason; n/a with reason if no persistence touched" },
-  { key: "surface", label: "Every delivered feature is consumed by a surface (UI or API) — nothing dead" },
-  { key: "e2e", label: "Feature specs have an end-to-end behavioral test through the real entry point" },
-  { key: "honest", label: "Skipped/inconclusive checks reported explicitly" },
-];
+/**
+ * The Definition of Done lives in `lib/gates/report.mjs` as `DOD_ITEMS`.
+ *
+ * There used to be a second list here — `QA_CHECKLIST`, fourteen items rendered as
+ * `[ ]` boxes by `/asf verify`. Two vocabularies for one checklist is how an item
+ * disappears from both: the QA list had items the DoD list did not, and the DoD
+ * list had ticks the QA list could not compute. There is now one list, every item
+ * carries a check, and `/asf verify` renders the state the harness can prove.
+ */
 
 /** Spec-to-code traceability (M1) — mirrors pi-vigilant's Trace. */
 export interface Trace {

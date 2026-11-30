@@ -471,6 +471,24 @@ check("POSITIVE: the demotion budget fires on a false-positive rate over the bud
   })());
 check("NEGATIVE: a gate on probation is never demoted (there is nothing to revoke)",
   createAuthority().checkBudget("g", { falsePositives: 9, verdicts: 10, blocksThisRun: 9, budgets: {} }).demote === false);
+// A demotion must record the REAL transition. `checkDemotion` used to append a
+// hand-built `{gate, to, reason}` to the transcript instead of the object
+// `checkBudget` produced, so the record could not say what the gate was demoted
+// FROM — the one thing a change of power has to make visible.
+check("a demotion returns the real transition, with where it came from",
+  (() => {
+    const a = createAuthority();
+    a.transition({ gate: "g", to: "active", reason: "earned" });
+    const c = a.checkBudget("g", { blocksThisRun: 5, verdicts: 20, falsePositives: 0, budgets: { blocksPerRunBudget: 3 } });
+    return c.demote === true && c.transition && c.transition.from === "active" && c.transition.to === "demoted" && !!c.transition.at && !!c.transition.evidence;
+  })());
+check("and the authority state actually moves to demoted",
+  (() => {
+    const a = createAuthority();
+    a.transition({ gate: "g", to: "active", reason: "earned" });
+    a.checkBudget("g", { blocksThisRun: 5, verdicts: 20, falsePositives: 0, budgets: { blocksPerRunBudget: 3 } });
+    return a.currentState("g") === "demoted";
+  })());
 check("the report separates \"examined nothing\" from \"confirmed false\"",
   /2 examined nothing/.test(renderAuthority(createAuthority(), { g: { verdicts: 6, fired: 1, confirmedFalse: 0, examinedNothing: 2, blocks: 1 } })));
 
@@ -538,11 +556,9 @@ section("a gate can only block on something the agent can close");
   const shapes = [];
   for (const scale of ["small", "standard", "major"]) {
     for (const webTouched of [false, true]) {
-      for (const reportFields of [[], ["delivery"]]) {
-        const l = createLedger();
-        shapes.push(decideSettlement(l, { scale, webTouched, reportFields }));
-        shapes.push(decideSettlement(l, { scale, webTouched, reportFields, sourceMutated: true }));
-      }
+      const l = createLedger();
+      shapes.push(decideSettlement(l, { scale, webTouched }));
+      shapes.push(decideSettlement(l, { scale, webTouched, sourceMutated: true }));
     }
   }
   const offending = shapes.flatMap((d) => (d.block ? d.missing : []));
@@ -550,9 +566,13 @@ section("a gate can only block on something the agent can close");
     offending.every(agentClosable),
     offending.filter((m) => !agentClosable(m)).join(" | ") || `${offending.length} gaps swept, all agent-closable`);
   check("a human-only gap is reported rather than blocked", (() => {
-    const d = decideSettlement(createLedger(), { scale: "standard", reportFields: ["x"] });
+    const d = decideSettlement(createLedger(), { scale: "standard" });
     return (d.reported || []).every((g) => !agentClosable(g));
   })());
+  // `reportFields` was an option no caller ever passed, feeding a gate that could
+  // therefore never fire. A gate that is always true is not a gate; it is gone.
+  const settleSrc = fs.readFileSync(new URL("../lib/gates/settle.mjs", import.meta.url), "utf-8").replace(/\/\/[^\n]*/g, "");
+  check("NEGATIVE: the dead reportFields option is gone from the gate", !/reportFields/.test(settleSrc));
   check("agentClosable refuses a slash-command gap", agentClosable("/asf health was not run") === false);
   // The split itself is the guarantee: a human-only gap can never enter the
   // blocking list, whatever a future gate writes into it.

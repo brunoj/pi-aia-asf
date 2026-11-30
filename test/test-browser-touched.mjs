@@ -110,12 +110,17 @@ export async function run({ extDir }) {
   chk('anti-pattern: "only a backend change"', anti.includes('"It\'s only a backend change" with no render path named'));
   chk('anti-pattern: bare "browser tested"', skill.includes('Reporting "browser tested" without the page, action and assertion'));
 
-  console.log('=== 9. /asf verify checklist has teeth (index.ts QA_CHECKLIST) ===');
+  console.log('=== 9. the DoD checklist has teeth (lib/gates/report.mjs DOD_ITEMS) ===');
+  // The checklist used to be a second vocabulary in types.ts, rendered as `[ ]`
+  // boxes nobody filled. It is one list now, and this reads the live one.
+  const dod = fs.readFileSync(path.join(extDir, 'lib', 'gates', 'report.mjs'), 'utf8');
   chk('browser DoD item requires touched interfaces in the build',
-    index.includes('Every interface the change TOUCHES exercised through a real browser during the build (06b Rule 9)'));
-  chk('browser DoD item requires named evidence', index.includes('page + action + assertion named'));
+    dod.includes('Every interface the change TOUCHES exercised through a real browser during the build (06b Rule 9)'));
+  chk('browser DoD item requires named evidence', dod.includes('page + action + assertion named'));
   chk('tests DoD item states the gate is never relaxed by Rule 19',
-    index.includes('the gate; Rule 19 never relaxes this checkbox'));
+    dod.includes('the gate; Rule 19 never relaxes this checkbox'));
+  chk('NEGATIVE: the duplicate checklist in types.ts is gone',
+    !/export const QA_CHECKLIST/.test(fs.readFileSync(path.join(extDir, 'lib', 'extension', 'types.ts'), 'utf8')));
 
   console.log(`\n  PASS: ${pass}  FAIL: ${fail}`);
   return fail === 0;
