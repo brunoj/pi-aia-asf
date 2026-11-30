@@ -7,9 +7,28 @@ import { ledger, persistedVerdicts, EVENT_KINDS, pendingSteers, deliveredSteers 
 import { getPiRef } from "./pi-ref.ts";
 import { ENTRY_KINDS } from "../gates/ledger.mjs";
 
+/**
+ * A stable serialization of an entry, key order independent.
+ *
+ * `JSON.stringify(rest, Object.keys(rest).sort())` looks like "sort the keys" but the
+ * array form of the replacer is a FILTER applied to every object in the tree, not just
+ * the top one: a nested object was serialized as `{}`, so two entries differing only
+ * in their nested data produced the same signature and the second was silently dropped
+ * as a duplicate. Evidence that is dropped because it looks like something else is the
+ * same failure as a gate that cannot see it.
+ */
+function stable(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(stable).join(",")}]`;
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${stable(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
+}
+
 export function verdictSignature(entry: Record<string, unknown>): string {
   const { ts, at, timestamp, ...rest } = entry as Record<string, unknown> & { ts?: unknown; at?: unknown; timestamp?: unknown };
-  return JSON.stringify(rest, Object.keys(rest).sort());
+  return stable(rest);
 }
 
 /** Should this evidence entry be persisted to the session file? */

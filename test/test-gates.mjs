@@ -440,6 +440,40 @@ const bypassOnly = auth6.checkBudget("g", { verdicts: 100, falsePositives: 0, bl
 check("bypasses alone do not demote a gate", bypassOnly.demote === false, bypassOnly.reasons.join("; "));
 check("and the ledger records a bypass as friction, not as a false positive", typeof auth6.recordVerdict("g", { fired: true, source: "bypass" }).confirmedFalse === "boolean");
 
+// Authority is EARNED and REVOCABLE. `eligibility` existed and nothing called it, so
+// every gate stayed on probation forever and the report described a ladder with no
+// rungs — the `impactStated` shape: a documented mechanism nothing invokes.
+const auth7 = createAuthority();
+check("NEGATIVE: a gate that has been quiet but never caught anything is not promoted",
+  auth7.eligibility("g", { cleanRuns: 9, caughtCases: 0, verdicts: 9 }).promote === false);
+check("NEGATIVE: a gate that caught something but has not been quiet is not promoted",
+  auth7.eligibility("g", { cleanRuns: 1, caughtCases: 3, verdicts: 4 }).promote === false);
+check("POSITIVE: quiet AND caught promotes", auth7.eligibility("g", { cleanRuns: 5, caughtCases: 1, verdicts: 6 }).promote === true);
+check("a transition without a reason is refused",
+  auth7.transition({ gate: "g", to: "active" }).ok === false);
+const promoted = auth7.transition({ gate: "g", to: "active", reason: "earned: 6 verdicts, 1 caught" });
+check("a stated transition is recorded and the state is derived from it",
+  promoted.ok === true && auth7.currentState("g") === "active");
+check("an already-active gate does not promote twice",
+  auth7.eligibility("g", { cleanRuns: 9, caughtCases: 2, verdicts: 11 }).alreadyActive === true);
+check("NEGATIVE: a demoted gate is not promoted on the same numbers",
+  (() => {
+    const a = createAuthority();
+    a.transition({ gate: "g", to: "active", reason: "earned" });
+    a.transition({ gate: "g", to: "demoted", reason: "false positives" });
+    return a.eligibility("g", { cleanRuns: 0, caughtCases: 0, verdicts: 0 }).promote === false;
+  })());
+check("POSITIVE: the demotion budget fires on a false-positive rate over the budget",
+  (() => {
+    const a = createAuthority();
+    a.transition({ gate: "g", to: "active", reason: "earned" });
+    return a.checkBudget("g", { falsePositives: 3, verdicts: 10, blocksThisRun: 0, budgets: {} }).demote === true;
+  })());
+check("NEGATIVE: a gate on probation is never demoted (there is nothing to revoke)",
+  createAuthority().checkBudget("g", { falsePositives: 9, verdicts: 10, blocksThisRun: 9, budgets: {} }).demote === false);
+check("the report separates \"examined nothing\" from \"confirmed false\"",
+  /2 examined nothing/.test(renderAuthority(createAuthority(), { g: { verdicts: 6, fired: 1, confirmedFalse: 0, examinedNothing: 2, blocks: 1 } })));
+
 section("authority rendering is honest about a silent gate");
 const rendered = renderAuthority(createAuthority(), {});
 check("no verdicts is reported, not read as clean", /which is reported, not read as clean/.test(rendered), rendered.slice(0, 120));

@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Two mechanisms that existed and nothing invoked.
+
+### Gate authority was a ladder with no rungs
+
+`authority.eligibility` and `authority.transition` were never called outside
+`authority.mjs`, so every gate stayed on `probation` forever and the delivery report
+described an authority ladder that could never move. Promotion is now wired:
+`checkPromotion` runs after each verdict and promotes a gate that has been quiet
+**and** has caught something — promotion proves power, not quiet, because a gate that
+never fires looks exactly like a gate that works.
+
+`blocksThisRun` was cumulative across the session, so a gate that blocked once in each
+of four runs was demoted as if it had blocked four times in one. It resets when a run
+opens.
+
+### "Examined nothing" was counted as "confirmed false"
+
+`recordVerdict` incremented `confirmedFalse` whenever a gate reported `scanned: 0`, and
+the demotion budget reads the false-positive rate. So a gate that could not measure was
+demoted as if it had fired on correct work — "I could not look" and "I looked and you
+were right" are different facts. They are now separate counters, and the report shows
+both.
+
+### Evidence deduplication dropped evidence
+
+`verdictSignature` used `JSON.stringify(rest, Object.keys(rest).sort())`. The array form
+of the JSON replacer is a **filter applied to every object in the tree**, not just the
+top one, so a nested object serialized as `{}` — two entries differing only in their
+nested data produced the same signature and the second was silently dropped as a
+duplicate. The signature is now a recursive, key-order-independent serialization.
+
+### Tests
+
+`test/test-gates.mjs` gained 10 checks for the authority ladder and the report line.
+`test/test-evidence-kinds.mjs` gained 8 for the signature. `test/test-gate-liveness.mjs`
+gained 3 that assert `eligibility`/`transition` are invoked outside `authority.mjs` — a
+documented mechanism nothing calls is the `impactStated` shape.
+
 ## [0.21.17] - 2026-11-30
 
 Six ways a gate answered a question about the wrong run, the wrong project, or the

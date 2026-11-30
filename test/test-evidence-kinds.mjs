@@ -21,6 +21,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createJiti } from "jiti";
 import { ENTRY_KINDS, createLedger, validateEntry } from "../lib/gates/ledger.mjs";
 import { evidenceCoverage, coverageGap } from "../lib/gates/evidence-coverage.mjs";
 import {
@@ -246,6 +247,36 @@ console.log("=== 6. the reverse direction: every kind ASF emits is accepted some
     chk(`"${k}" is history, not gate evidence`, !ENTRY_KINDS.includes(k) && !!EVENT_KINDS && EVENT_KINDS.includes(k));
   }
 }
+
+// ─── Evidence deduplication must not drop evidence ────────────────────────
+// `JSON.stringify(rest, Object.keys(rest).sort())` looks like "sort the keys", but the
+// array form of the replacer is a FILTER applied to every object in the tree: a nested
+// object serialized as `{}`, so two entries differing only in nested data produced the
+// same signature and the second was silently dropped as a duplicate.
+const jiti = createJiti(import.meta.url, { interopDefault: true, moduleCache: false });
+const { verdictSignature, shouldPersist } = await jiti.import(path.join(ROOT, "lib/extension/evidence.ts"));
+
+console.log("\n── evidence deduplication is faithful");
+chk("key order does not change the signature",
+  verdictSignature({ kind: "x", a: 1, b: 2 }) === verdictSignature({ b: 2, a: 1, kind: "x" }));
+chk("NESTED data changes the signature (it used to serialize as {})",
+  verdictSignature({ kind: "x", details: { line: 1 } }) !== verdictSignature({ kind: "x", details: { line: 2 } }));
+chk("and nested key order does not",
+  verdictSignature({ kind: "x", details: { a: 1, b: 2 } }) === verdictSignature({ kind: "x", details: { b: 2, a: 1 } }));
+chk("arrays are compared by content",
+  verdictSignature({ kind: "x", failing: ["a", "b"] }) !== verdictSignature({ kind: "x", failing: ["a", "c"] }));
+chk("a timestamp does not make an entry unique",
+  verdictSignature({ kind: "x", at: "t1", a: 1 }) === verdictSignature({ kind: "x", at: "t2", a: 1 }));
+const seen = new Set();
+chk("POSITIVE: a genuinely different entry is persisted",
+  shouldPersist({ kind: "gate-verdict", gate: "g", details: { line: 1 } }, seen) === true &&
+  shouldPersist({ kind: "gate-verdict", gate: "g", details: { line: 2 } }, seen) === true);
+chk("NEGATIVE: an identical entry is still deduplicated",
+  shouldPersist({ kind: "gate-verdict", gate: "g" }, seen) === true &&
+  shouldPersist({ kind: "gate-verdict", gate: "g" }, seen) === false);
+chk("NEGATIVE: a lifecycle event is never deduplicated",
+  shouldPersist({ kind: "steer", text: "same" }, seen) === true &&
+  shouldPersist({ kind: "steer", text: "same" }, seen) === true);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 export default fail === 0;

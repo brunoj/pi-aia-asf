@@ -29,6 +29,7 @@ import { appendEvidence, queueSteer, reportGateError } from "../evidence.ts";
 import { gateStats, pendingSuiteRuns, pendingCleanRoom, suiteRuns, recordVerdict } from "../gate-state.ts";
 import { authority } from "../gate-state.ts";
 import { runtime, noteMeasureRoot, BLIND_EDIT_NUDGE_AFTER } from "../runtime.ts";
+import { checkPromotion, checkDemotion } from "./gate-authority.ts";
 import { routeAsk } from "../../gates/input-channel.mjs";
 import { channelFor } from "../channel.ts";
 
@@ -161,32 +162,6 @@ async function parkRun(park: { reason: string; question: string }): Promise<void
   }
 }
 
-/** P45: a gate that blocks repeatedly in one run is interrupting, not guarding. */
-function checkDemotion(pi: ExtensionAPI, gate: string, config: Record<string, unknown>): void {
-  const s = (gateStats[gate] ||= { verdicts: 0, fired: 0, confirmedFalse: 0, blocks: 0 });
-  s.blocks++;
-  const budgets = {
-    falsePositiveBudget: numberConfig(config, "gate.falsePositiveBudget", 0.05),
-    blocksPerRunBudget: numberConfig(config, "gate.blocksPerRunBudget", 3),
-  };
-  const check = authority.checkBudget(gate, {
-    blocksThisRun: s.blocks,
-    verdicts: gateStats[gate]?.verdicts || 0,
-    falsePositives: gateStats[gate]?.confirmedFalse || 0,
-    budgets,
-  });
-  if (!check.demote || !check.report) return;
-  try {
-    (pi as unknown as { appendEntry?: (t: string, d?: unknown) => void }).appendEntry?.("asf-gate-transition", {
-      gate,
-      to: "demoted",
-      reason: check.reasons.join("; "),
-    });
-  } catch {
-    /* reported where possible */
-  }
-}
-
 /** P3 second rung: the refusal carries the rule itself, not just the veto. */
 function refusalReason(res: Record<string, unknown>, park: { question: string } | undefined, channel?: unknown): string {
   const ruleText = res.ruleText as string | null | undefined;
@@ -280,6 +255,7 @@ export function registerToolCallHandler(pi: ExtensionAPI): void {
 
       const res = runBlockers(toolName, input, config);
       emitVerdicts(res);
+      for (const v of res.verdicts || []) checkPromotion(pi, v.gate);
       emitSteers(res);
 
       const park = (res as { park?: { reason: string; question: string } }).park;

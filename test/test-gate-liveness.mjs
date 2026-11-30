@@ -275,5 +275,21 @@ noteTrackedCall(resolved, { toolName: "bmx_resolve", input: { ticket_id: "abc123
 chk("the annotated item is still closable by a resolve",
   Object.keys(resolved.open).length === 0 && danglingGaps(resolved).length === 0);
 
+// ─── 6. A documented mechanism must be invoked ────────────────────────────
+// `authority.eligibility` and `authority.transition` existed and nothing outside
+// `authority.mjs` called them, so every gate stayed on probation forever and the
+// delivery report described a ladder with no rungs. This is the `impactStated` shape:
+// a documented mechanism that reads as a feature and behaves as decoration.
+console.log("\n── 6. no documented mechanism is declared and never invoked");
+const libFiles = walkFiles("lib");
+const libText = libFiles.map((f) => read(f)).join("\n");
+const outsideAuthority = libFiles
+  .filter((f) => !f.endsWith("authority.mjs"))
+  .map((f) => read(f))
+  .join("\n");
+chk("authority.eligibility is called outside authority.mjs", /\.eligibility\s*\(/.test(outsideAuthority));
+chk("authority.transition is called outside authority.mjs", /\.transition\s*\(/.test(outsideAuthority));
+chk("checkPromotion is defined and called", (libText.match(/checkPromotion/g) || []).length >= 2);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 export default fail === 0;

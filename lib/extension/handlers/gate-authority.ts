@@ -1,0 +1,68 @@
+/**
+ * The gate authority ladder: earned, and revocable.
+ *
+ * Split out of `tool-call.ts` (0.21.18): the handler had outgrown the file limit ASF
+ * enforces on everyone else, and "how much power may this gate have" is a question
+ * about the authority, not about the tool call that happened to trigger it.
+ *
+ * Both halves were broken in the same way — a mechanism that existed and nothing
+ * invoked:
+ *
+ *   - `eligibility` was never called, so every gate stayed on probation forever and
+ *     the delivery report described a ladder with no rungs;
+ *   - `blocksThisRun` was cumulative across the session, so a gate that blocked once
+ *     in each of four runs was demoted as if it had blocked four times in one.
+ */
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { gateStats, authority } from "../gate-state.ts";
+import { numberConfig } from "../run.ts";
+
+function appendTransition(pi: ExtensionAPI, data: unknown): void {
+  try {
+    (pi as unknown as { appendEntry?: (t: string, d?: unknown) => void }).appendEntry?.("asf-gate-transition", data);
+  } catch {
+    /* reported where possible */
+  }
+}
+
+/**
+ * P44: authority is EARNED. A gate may act once it has been quiet AND has caught
+ * something — promotion proves power, not quiet, because a gate that never fires looks
+ * exactly like a gate that works.
+ */
+export function checkPromotion(pi: ExtensionAPI, gate: string): void {
+  const s = gateStats[gate];
+  if (!s) return;
+  const e = authority.eligibility(gate, {
+    cleanRuns: Math.max(0, s.verdicts - s.fired),
+    caughtCases: s.fired,
+    falsePositives: s.confirmedFalse,
+    verdicts: s.verdicts,
+  });
+  if (!e.promote) return;
+  const t = authority.transition({
+    gate,
+    to: "active",
+    reason: `earned: ${s.verdicts} verdicts, ${s.fired} caught, ${s.confirmedFalse} confirmed false`,
+  });
+  if (!t.ok || !t.transition) return;
+  appendTransition(pi, t.transition);
+}
+
+/** P45: a gate that blocks repeatedly in one run is interrupting, not guarding. */
+export function checkDemotion(pi: ExtensionAPI, gate: string, config: Record<string, unknown>): void {
+  const s = (gateStats[gate] ||= { verdicts: 0, fired: 0, examinedNothing: 0, confirmedFalse: 0, blocks: 0 });
+  s.blocks++;
+  const check = authority.checkBudget(gate, {
+    blocksThisRun: s.blocks,
+    verdicts: s.verdicts,
+    falsePositives: s.confirmedFalse,
+    budgets: {
+      falsePositiveBudget: numberConfig(config, "gate.falsePositiveBudget", 0.05),
+      blocksPerRunBudget: numberConfig(config, "gate.blocksPerRunBudget", 3),
+    },
+  });
+  if (!check.demote || !check.report) return;
+  appendTransition(pi, { gate, to: "demoted", reason: check.reasons.join("; ") });
+}

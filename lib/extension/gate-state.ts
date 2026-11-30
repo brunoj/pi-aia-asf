@@ -13,6 +13,14 @@ export const authority = createAuthority();
 export interface GateStat {
   verdicts: number;
   fired: number;
+  /**
+   * Verdicts where the gate examined NOTHING. This used to be counted as
+   * `confirmedFalse`, which made a gate that could not measure look like a gate that
+   * was wrong — and `checkBudget` demotes on the false-positive rate. "I could not
+   * look" and "I looked and you were right" are different facts.
+   */
+  examinedNothing: number;
+  /** Verdicts where the gate fired on correct work. Nothing sets this yet; it is not a pass. */
   confirmedFalse: number;
   blocks: number;
 }
@@ -92,6 +100,10 @@ export const MAX_REANCHORS_PER_RUN = 5;
  */
 export function resetRunScoped(): void {
   webTouched = false;
+  // `blocksThisRun` is read by the demotion budget and was cumulative across the whole
+  // session: a gate that blocked once in each of four runs was demoted as if it had
+  // blocked four times in one.
+  for (const g of Object.keys(gateStats)) gateStats[g].blocks = 0;
   blindMutations = 0;
   blindNudged = false;
   pendingCard = null;
@@ -100,8 +112,8 @@ export function resetRunScoped(): void {
 
 /** Record one gate verdict. `scanned: 0` is examined-nothing, never a pass. */
 export function recordVerdict(gate: string, v: { fired?: boolean; scanned?: number }): void {
-  const s = (gateStats[gate] ||= { verdicts: 0, fired: 0, confirmedFalse: 0, blocks: 0 });
+  const s = (gateStats[gate] ||= { verdicts: 0, fired: 0, examinedNothing: 0, confirmedFalse: 0, blocks: 0 });
   s.verdicts++;
   if (v.fired) s.fired++;
-  if (v.scanned === 0) s.confirmedFalse++;
+  if (v.scanned === 0) s.examinedNothing++;
 }
