@@ -4,10 +4,7 @@
  */
 import type { DodInput, DodVerdict } from "./report.d.mjs";
 
-export const VERIFIED: "verified";
-export const UNOBSERVED: "unobserved";
-export const NOT_APPLICABLE: "not-applicable";
-export const ATTESTED: "attested";
+export { VERIFIED, UNOBSERVED, NOT_APPLICABLE, ATTESTED } from "./dod-states.d.mjs";
 
 export function checkTests(input?: DodInput): DodVerdict;
 export function checkBrowser(input?: DodInput): DodVerdict;
@@ -19,11 +16,4 @@ export function checkSecurity(input?: DodInput): DodVerdict;
 export function checkArtifact(input?: DodInput): DodVerdict;
 export function checkSpecs(input?: DodInput): DodVerdict;
 export function checkTrace(input?: DodInput): DodVerdict;
-export function checkBuild(): DodVerdict;
-export function checkTriggers(): DodVerdict;
-export function checkObservable(): DodVerdict;
-export function checkSurface(): DodVerdict;
-export function checkE2e(): DodVerdict;
-export function checkRegression(): DodVerdict;
-export function checkSecrets(): DodVerdict;
-export function checkAnswered(): DodVerdict;
+export function checkReview(input?: DodInput): DodVerdict;

@@ -69,6 +69,20 @@ vocabularies for one checklist — which is how an item disappears from both. Th
 now one list of eighteen items, and `/asf verify` renders the computed state instead of
 empty boxes.
 
+### The independent reviewer gate was a rule in markdown
+
+`lib/review.mjs` (175 lines) decides whether a review actually happened: a citation
+that does not resolve is not a weaker citation, it is no finding. Nothing invoked it.
+The skill told the agent to treat an unresolvable citation as `not run`, and the code
+that decides that was reachable from no path — so the rule was only in markdown, which
+is exactly the failure the module's own doc comment argues against.
+
+The `review` DoD item now reads the report the skill says to write (`.asf/review.md`),
+parses its findings and runs `verifyCitations` against the project. Small work is
+`not applicable` (the gate is large-work only); large work with no report is
+`not observed`; a report whose citations do not resolve is `not observed` with the
+rejected count. `lib/review.mjs` is now reachable from the extension entry point.
+
 ### Smaller fixes
 
 - `checkDemotion` recorded a hand-built `{gate, to, reason}` instead of the transition
@@ -84,12 +98,13 @@ empty boxes.
 
 ### Tests
 
-`test/test-dod-checks.mjs` is new: 94 checks across sixteen sections, every check
+`test/test-dod-checks.mjs` is new: 102 checks across seventeen sections, every check
 exercised in both directions. Mutation-tested — reverting the class-S fix fails 3,
 hardcoding the tick fails 5, restoring the raw timestamp comparison fails 2, dropping
 root scoping fails 1, ignoring health staleness fails 2, removing the consumption guard
 fails 6, letting `--set` write an unconsumed knob fails 3, unmarking the screen fails 2,
-and dropping the demotion transition fails 2.
+dropping the demotion transition fails 2, ignoring review citations fails 2, and
+applying the reviewer gate to small work fails 1.
 
 ## [0.21.18] - 2026-11-30
 

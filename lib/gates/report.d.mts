@@ -23,6 +23,8 @@ export interface DodInput {
   fs?: { readdirSync: Function; readFileSync: Function };
   webTouched?: boolean;
   lastMutationAt?: number;
+  /** The run's scale: the reviewer gate is large-work only. */
+  scale?: string;
   findings?: Record<string, unknown>[];
   securityAcceptances?: Record<string, unknown>[];
   followUps?: Record<string, unknown>[];
@@ -53,6 +55,8 @@ export function renderDeliveryReport(input: {
   fs?: { readdirSync: Function; readFileSync: Function };
   webTouched?: boolean;
   lastMutationAt?: number;
+  /** The run's scale: the reviewer gate is large-work only. */
+  scale?: string;
   findings?: Record<string, unknown>[];
   securityAcceptances?: Record<string, unknown>[];
   followUps?: Record<string, unknown>[];

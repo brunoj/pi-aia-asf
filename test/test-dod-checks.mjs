@@ -27,25 +27,28 @@ import {
   UNOBSERVED,
   NOT_APPLICABLE,
   ATTESTED,
-  checkBuild,
   checkTests,
-  checkRegression,
-  checkTriggers,
   checkArtifact,
-  checkObservable,
   checkBrowser,
   checkSpecs,
   checkTrace,
-  checkSurface,
-  checkE2e,
+  checkReview,
   checkHealth,
   checkModel,
   checkPerfContract,
   checkDocs,
   checkSecurity,
+} from "../lib/gates/dod-checks.mjs";
+import {
+  checkBuild,
+  checkRegression,
+  checkTriggers,
+  checkObservable,
+  checkSurface,
+  checkE2e,
   checkSecrets,
   checkAnswered,
-} from "../lib/gates/dod-checks.mjs";
+} from "../lib/gates/dod-attested.mjs";
 
 let pass = 0;
 let fail = 0;
@@ -295,7 +298,7 @@ section("12. every item carries a check, and every check is reachable");
   const checks = [
     checkBuild, checkTests, checkRegression, checkTriggers, checkArtifact, checkObservable,
     checkBrowser, checkSpecs, checkTrace, checkHealth, checkSecrets, checkModel, checkSecurity,
-    checkPerfContract, checkSurface, checkE2e, checkDocs, checkAnswered,
+    checkPerfContract, checkSurface, checkE2e, checkDocs, checkReview, checkAnswered,
   ];
   chk("every DoD item declares a check", DOD_ITEMS.every((i) => typeof i.check === "function"));
   chk("no item still carries a hardcoded verified flag", DOD_ITEMS.every((i) => !("verified" in i)));
@@ -378,7 +381,7 @@ section("15. the merged checklist: one vocabulary, every item honest");
   // Every item that HAS a producer must reach a non-attested state when that
   // producer speaks. `security` is the exception by design: it only leaves
   // `attested` when a findings list exists, which this install cannot produce.
-  const wired = ["tests", "browser", "code-health", "model", "perf", "artifact", "specs", "trace", "docs"];
+  const wired = ["tests", "browser", "code-health", "model", "perf", "artifact", "specs", "trace", "docs", "review"];
   chk("every item with a producer is wired to a real check",
     wired.every((id) => DOD_ITEMS.find((i) => i.id === id).check(empty).state !== ATTESTED),
     wired.filter((id) => DOD_ITEMS.find((i) => i.id === id).check(empty).state === ATTESTED).join(", "));
@@ -419,6 +422,43 @@ section("16. the artifact, spec and trace producers");
   const untraced = checkTrace({ specs: [{ id: "s", status: "met" }], untracedMet: ["s"] });
   chk("NEGATIVE: a met spec with no trace does not", untraced.state === UNOBSERVED);
   chk("and it names the spec", /s/.test(untraced.why), untraced.why);
+}
+
+// ---------------------------------------------------------------------------
+section("17. the reviewer gate: large work only, and citations must resolve");
+// ---------------------------------------------------------------------------
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "asf-dod-review-"));
+  fs.mkdirSync(path.join(tmp, ".asf"), { recursive: true });
+  fs.mkdirSync(path.join(tmp, "lib"), { recursive: true });
+  fs.writeFileSync(path.join(tmp, "lib", "real.mjs"), "export const a = 1;\nexport const b = 2;\n");
+
+  chk("small work is NOT APPLICABLE — the gate is large-work only",
+    checkReview({ scale: "small", root: tmp, fs }).state === NOT_APPLICABLE);
+  chk("NEGATIVE: large work with no report is not a pass",
+    checkReview({ scale: "large", root: tmp, fs }).state === UNOBSERVED);
+  chk("and it names the path it looked for", /\.asf\/review\.md/.test(checkReview({ scale: "large", root: tmp, fs }).why));
+
+  fs.writeFileSync(path.join(tmp, ".asf", "review.md"), "### Ghost — Major\n**Scope:** `lib/ghost.mjs:1-3`\n");
+  const bad = checkReview({ scale: "large", root: tmp, fs });
+  chk("NEGATIVE: a citation that does not resolve is not a review", bad.state === UNOBSERVED, bad.why);
+  chk("and it says the report is fabricated compliance", /fabricated compliance/.test(bad.why), bad.why);
+
+  fs.writeFileSync(path.join(tmp, ".asf", "review.md"), "### Real — Major\n**Scope:** `lib/real.mjs:1-2`\n");
+  chk("a report whose citations resolve verifies the item",
+    checkReview({ scale: "large", root: tmp, fs }).state === VERIFIED);
+
+  fs.writeFileSync(path.join(tmp, ".asf", "review.md"), "Just prose, no findings at all.\n");
+  const empty = checkReview({ scale: "large", root: tmp, fs });
+  chk("NEGATIVE: a report with no finding and no scope is agreement, not a review", empty.state === UNOBSERVED, empty.why);
+
+  // The module behind it was unreachable from the extension entry point: the skill
+  // told the agent to treat an unresolvable citation as `not run` and nothing
+  // enforced it. A rule about trustworthiness that lives only in markdown is a rule
+  // an agent can satisfy by nodding.
+  const reach = fs.readFileSync(new URL("../lib/gates/dod-checks.mjs", import.meta.url), "utf-8");
+  chk("the review module is now imported by the gate that judges it", /from "\.\.\/review\.mjs"/.test(reach));
+  fs.rmSync(tmp, { recursive: true, force: true });
 }
 
 console.log(`\n${pass}/${pass + fail} passed`);

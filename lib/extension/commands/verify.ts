@@ -88,7 +88,7 @@ async function healthSection(): Promise<string[]> {
  * `– not applicable`, or `⚑ attested` for the items with no producer in this
  * install. An item that cannot be checked says so instead of asking to be ticked.
  */
-function checklistSection(root: string, specs: Array<{ id?: string; requirement?: string }>): string[] {
+function checklistSection(root: string, specs: Array<{ id?: string; requirement?: string }>, scale: string): string[] {
   const lines = [
     "\nDefinition of Done (references/06b-testing-qa.md Rule 10) — computed from this session's evidence:",
     "",
@@ -99,6 +99,7 @@ function checklistSection(root: string, specs: Array<{ id?: string; requirement?
       artifacts: [],
       webTouched: !!runtime.webTouched,
       lastMutationAt: runtime.lastMutationAt,
+      scale,
     }),
     "",
   ];
@@ -132,6 +133,6 @@ export async function cmdVerify(ctx: ExtensionCommandContext): Promise<string> {
     lines.push(...(await healthSection()));
   }
   const specs = (await loadProjectSpecs()) || [];
-  lines.push(...checklistSection(root, specs));
+  lines.push(...checklistSection(root, specs, scale || "small"));
   return lines.join("\n");
 }

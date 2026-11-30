@@ -8,7 +8,7 @@ import { join } from "node:path";
 import fs from "node:fs";
 import { projectName } from "../paths.ts";
 import { loadState } from "../state.ts";
-import { loadProjectSpecs } from "../specs.ts";
+import { loadProjectSpecs, untracedMetSpecs } from "../specs.ts";
 import { ledger, authority, gateStats } from "../gate-state.ts";
 import { runtime } from "../runtime.ts";
 import { cardFor, collectMeasurements, currentScale, extensionDir, measureRoot, measureRootSync } from "../run.ts";
@@ -145,6 +145,7 @@ export async function cmdReport(args: string[]): Promise<string> {
   if (args[1] === "--checklist") return renderChecklist();
   const root = await measureRoot();
   const specs = (await loadProjectSpecs()) || [];
+  const state = await loadState(projectName());
   return renderDeliveryReport({
     ledger,
     authority,
@@ -156,6 +157,9 @@ export async function cmdReport(args: string[]): Promise<string> {
     fs,
     webTouched: !!runtime.webTouched,
     lastMutationAt: runtime.lastMutationAt,
+    // The reviewer gate is large-work only, so the report has to know the scale.
+    scale: currentScale(state.current),
+    untracedMet: state.current ? await untracedMetSpecs(state.current.startedAt, root) : [],
   });
 }
 
