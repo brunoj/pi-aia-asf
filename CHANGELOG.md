@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+A decision cited in an `edit` call was never credited.
+
+### The citation was in the edit, and only the top level was scanned
+
+`authoredText` read the agent's text from a fixed list of top-level fields
+(`content`, `newText`, `text`, `summary`, …). The `edit` tool carries its text in
+`edits[]`, so an agent that cited a decision in the text it was writing was never
+credited — the gate then asked it to cite a decision it had just cited, which is an
+unclosable gap of the same kind the decision gate exists to prevent.
+
+`authoredText` now also scans `input.edits[]`, and drops empty fields instead of
+joining them into a string of newlines (an empty call returned `"\n\n\n\n\n\n"`,
+not `""`). Six checks in `test/test-decisions.mjs` section 3c pin both, including
+that the text being *replaced* is not read as a citation.
+
+### `docs/source-scope.md`
+
+The design for `gate.source.exclude`: why `isSourcePath` (extension-based, "would a
+programmer write this?") is the wrong proxy for the completion gate, which needs
+"can the suite tell whether this file is correct?". Not yet implemented.
+
 ## [0.21.14] — 2026-11-23
 
 A ticket session could still stop the TUI to ask a question.

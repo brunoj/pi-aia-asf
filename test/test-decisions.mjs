@@ -18,6 +18,8 @@ import {
 import { parseFrontMatter, serializeFrontMatter } from "../lib/decisions/parse.mjs";
 import { globToRe, matchesAny } from "../lib/decisions/glob.mjs";
 import { touchedGoverned } from "../lib/gates/decisions.mjs";
+import { citedIds } from "../lib/decisions/consult.mjs";
+import { createJiti } from "jiti";
 import { validateRecord, validateRegister, STATUSES } from "../lib/decisions/schema.mjs";
 import {
   loadRegister, writeRecord, updateRecord, nextNumber, renderIndex, indexForCard, governing, fileNameFor,
@@ -25,6 +27,10 @@ import {
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+
+// The extension's handlers are TypeScript; only jiti can load them (same loader pi uses).
+const jiti = createJiti(import.meta.url, { interopDefault: true, moduleCache: false });
+const { authoredText } = await jiti.import("../lib/extension/handlers/observe-decisions.ts");
 
 const results = [];
 const check = (name, cond, detail = "") => {
@@ -207,6 +213,22 @@ section("a file governed by several decisions reports all of them");
   check("a proposed decision never governs", !ids.includes("ADR-0004"));
   check("each hit names the file it came from", hits.every((h) => h.file === "lib/state.ts"));
   check("no touched files means no hits", touchedGoverned([], recs, matchesAny).length === 0);
+}
+
+// ─── 3c. A citation is read from what the agent actually wrote ─────────────
+section("a citation in an edit's text counts");
+
+{
+  const recs = [{ id: "ADR-0007", status: "accepted", decision: "x", applies_to: [] }];
+  check("a top-level newText is scanned", citedIds(authoredText({ newText: "per ADR-0007" }), recs).includes("ADR-0007"));
+  // The `edit` tool carries its text in `edits[]`. Scanning only the top level meant an
+  // agent that cited a decision in the text it was writing was never credited, and the
+  // gate then asked it to cite a decision it had just cited.
+  check("an edit's newText is scanned", citedIds(authoredText({ edits: [{ oldText: "a", newText: "per ADR-0007" }] }), recs).includes("ADR-0007"));
+  check("and a write's content is scanned", citedIds(authoredText({ content: "ADR-0007 governs this" }), recs).includes("ADR-0007"));
+  check("NEGATIVE: an unrelated edit cites nothing", citedIds(authoredText({ edits: [{ oldText: "a", newText: "b" }] }), recs).length === 0);
+  check("NEGATIVE: the text being replaced is not a citation", citedIds(authoredText({ edits: [{ oldText: "per ADR-0007", newText: "b" }] }), recs).length === 0);
+  check("NEGATIVE: an empty call cites nothing", authoredText({}) === "");
 }
 
 // ─── 4. Validation — fire and near-miss ────────────────────────────────────

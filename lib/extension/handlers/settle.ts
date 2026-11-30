@@ -167,6 +167,11 @@ function noRunResult(project: string, entries: Entry[], priorCount: number): Set
  * finished (`asf_run_complete`). Two implementations of "is this run done" drift, and
  * the drift shows up as a run the agent closed and the gate still thinks is open —
  * which is how a run from three days ago was still being carried into new work.
+ *
+ * ADR-0001: `closeRun` is the only closer and `archiveRun` the only writer of run
+ * history, both reached through this one judge. The `pi` argument is optional so the
+ * tool and the gate can share the signature; it is used only to resolve the input
+ * channel, so a refusal names the park tool instead of describing a queue.
  */
 export async function evaluateRun(project: string, state: AsfState, pi?: ExtensionAPI) {
   // Only a passing test that STARTED after the last source change validates it.

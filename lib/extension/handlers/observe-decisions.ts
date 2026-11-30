@@ -36,9 +36,22 @@ const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|rb|php|cs|c|h|cpp|hpp|
  */
 const AUTHORED_FIELDS = ["content", "newText", "new_text", "text", "summary", "message", "body"];
 
-function authoredText(input: Input): string {
+/**
+ * The text the agent wrote in this call.
+ *
+ * The `edit` tool carries its text in `edits[]`, not at the top level, so scanning only
+ * the top level meant an agent that cited a decision in the text it was writing was
+ * never credited — the gate then asked it to cite a decision it had just cited, which
+ * is an unclosable gap of the same kind as the ones this area exists to prevent.
+ */
+export function authoredText(input: Input): string {
   if (!input || typeof input !== "object") return "";
-  return AUTHORED_FIELDS.map((k) => (typeof input[k] === "string" ? String(input[k]) : "")).join("\n");
+  const from = (obj: Record<string, unknown>) =>
+    AUTHORED_FIELDS.map((k) => (typeof obj[k] === "string" ? String(obj[k]) : "")).filter(Boolean);
+  const nested = Array.isArray(input.edits)
+    ? input.edits.flatMap((e) => (e && typeof e === "object" ? from(e as Record<string, unknown>) : []))
+    : [];
+  return [...from(input), ...nested].join("\n");
 }
 
 /** The file this call is about to change, when it is a file-writing tool. */
