@@ -28,6 +28,11 @@ export function decideSettlement(
     steerCounts?: Record<string, number>;
     /** The checkout the suite must have run in (see `coversProject`). */
     root?: string | null;
+    /**
+     * When this run last changed source. Evidence recorded before it (a health
+     * verdict, a browser verification) is about code that has since changed.
+     */
+    lastMutationAt?: number;
     sourceMutated?: boolean;
     testRunRecorded?: boolean;
     reportFields?: string[];

@@ -17,7 +17,7 @@ import {
 } from "../lib/home.mjs";
 import { parseFrontMatter, serializeFrontMatter } from "../lib/decisions/parse.mjs";
 import { globToRe, matchesAny } from "../lib/decisions/glob.mjs";
-import { touchedGoverned } from "../lib/gates/decisions.mjs";
+import { touchedGoverned, decisionGaps } from "../lib/gates/decisions.mjs";
 import { citedIds } from "../lib/decisions/consult.mjs";
 import { createJiti } from "jiti";
 import { validateRecord, validateRegister, STATUSES } from "../lib/decisions/schema.mjs";
@@ -229,6 +229,44 @@ section("a citation in an edit's text counts");
   check("NEGATIVE: an unrelated edit cites nothing", citedIds(authoredText({ edits: [{ oldText: "a", newText: "b" }] }), recs).length === 0);
   check("NEGATIVE: the text being replaced is not a citation", citedIds(authoredText({ edits: [{ oldText: "per ADR-0007", newText: "b" }] }), recs).length === 0);
   check("NEGATIVE: an empty call cites nothing", authoredText({}) === "");
+}
+
+// ─── 3d. Engagement is per decision, not per run ──────────────────────────
+section("citing one decision does not satisfy another");
+
+{
+  const governed = [
+    { file: "lib/gates/settle.mjs", id: "ADR-0004", decision: "x" },
+    { file: "lib/extension/run.ts", id: "ADR-0005", decision: "y" },
+  ];
+  const facts = (over) => ({
+    sourceChanged: true, governedTouched: governed, unreadGoverned: [], read: ["ADR-0004", "ADR-0005"],
+    reopens: [], cited: [], recorded: [], superseded: [], recordedText: "", ...over,
+  });
+  const gap = (over) => decisionGaps(facts(over));
+
+  // The bug: `engaged` was one flag for the whole run, so citing an unrelated
+  // decision satisfied every governed file and the run closed with no gap at all.
+  check("POSITIVE: citing an unrelated decision leaves the governed ones unengaged",
+    gap({ cited: ["ADR-0002"] }).length === 1);
+  check("the gap names every unengaged decision, not just the first",
+    gap({ cited: ["ADR-0002"] })[0].gap.includes("ADR-0004") && gap({ cited: ["ADR-0002"] })[0].gap.includes("ADR-0005"));
+  check("NEGATIVE: citing both closes it", gap({ cited: ["ADR-0004", "ADR-0005"] }).length === 0);
+  check("POSITIVE: citing one still leaves the other", gap({ cited: ["ADR-0004"] }).length === 1);
+  check("superseding counts as engaging (it is the remedy the gate names)",
+    gap({ recorded: ["ADR-0011"], superseded: ["ADR-0004"], recordedText: "ADR-0011 replaces it" }).length === 1);
+  check("NEGATIVE: superseding both closes it",
+    gap({ recorded: ["ADR-0011"], superseded: ["ADR-0004", "ADR-0005"], recordedText: "replaces both" }).length === 0);
+  check("NEGATIVE: a record that names the decision engages it",
+    gap({ recorded: ["ADR-0011"], recordedText: "ADR-0004 and ADR-0005 still hold" }).length === 0);
+  check("POSITIVE: a record that names neither does not",
+    gap({ recorded: ["ADR-0011"], recordedText: "something unrelated" }).length === 1);
+  check("NEGATIVE: a run that wrote no source has no decision gap",
+    decisionGaps(facts({ sourceChanged: false, cited: [] })).length === 0);
+  check("the remedy names the decision and the action",
+    gap({ cited: [] })[0].remedy.includes("ADR-0004") && gap({ cited: [] })[0].remedy.includes("asf_decisions"));
+  check("more than three unengaged decisions are capped, not dumped",
+    decisionGaps({ ...facts({}), governedTouched: ["A", "B", "C", "D", "E"].map((id) => ({ file: `f${id}.ts`, id, decision: "" })) })[0].gap.includes("and 2 more"));
 }
 
 // ─── 4. Validation — fire and near-miss ────────────────────────────────────

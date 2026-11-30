@@ -7,28 +7,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Six ways a gate answered a question about the wrong run, the wrong project, or the
+wrong code.
+
+### Citing one decision satisfied every governed file
+
+`decisionGaps` asked one question for the whole run — "did it cite anything, or
+record anything" — so a run that touched five governed files and cited one unrelated
+decision closed with no decision gap at all. Engagement is now per decision: a
+decision counts when it was cited, superseded, or named in a decision this run
+recorded. Reading alone still does not count (you can read a decision and ignore it;
+the separate unread gap is about whether it was ever in context), and the gap names
+every unengaged decision rather than only the first.
+
+Superseding had to become a fact of its own: the recorded id is the NEW decision, so
+`action=supersede ADR-0004` left ADR-0004 looking untouched and the gap unclosable —
+a steer naming an exit it did not implement. `runtime.decisionsSuperseded` records it.
+
+### A decision cited in one run satisfied the next run
+
+`decisionsRead`, `decisionsCited`, `decisionsRecorded` and `decisionsSteered` are
+per-process and nothing reset them, while every gate that reads them says "this run".
+So a decision cited in run A closed run B's decision floor, a decision read in run A
+counted as read in run B, and a web touch in run A demanded browser evidence for a run
+that had touched no web at all — a gap the agent could not close because there was
+nothing to verify. `resetRuntimeRun()` and `resetRunScoped()` now run when a run opens.
+
+Deliberately not reset: `tracked` (a claimed work item belongs to the session's work,
+not to whichever run is open) and the re-anchor pacing counters (they pace the session).
+
+### Decision ids are per-project, and the state was not
+
+`decisionsRead` is a flat list of ids, and ids are per-project: reading ADR-0001 in
+one checkout made ADR-0001 look read in another, so the unread gap never fired there.
+`noteMeasureRoot()` clears the decision state when the measured root changes, because
+the completion gate judges the run against one root.
+
+### The config came from the previous project
+
+`tool_call` read the project config BEFORE `observeActivation` moved the measured
+root, so the first call in a new project applied the previous project's config: the
+register was read from one root and the switches from another. Activation now runs
+first. `measureRootSync()` also refuses a remembered root that is unrelated to the
+current workspace — a session that moves to another checkout kept the old root in
+memory and read its config.
+
+### A health verdict or browser verification about code that has since changed
+
+The suite gate already refused a green that predates the newest source change; the
+health and browser gates did not, so measuring health and then editing closed the run
+on a verdict about code that no longer existed. Both now compare against
+`lastMutationAt`. A stale `fail` is not this run's violation to fix — it is this run's
+measurement to take again. A structured `n/a` is a statement about the run, not a
+measurement of a page, so it does not go stale.
+
+### Tests
+
+`test/test-run-scope.mjs` (15 checks) pins the reset and that `openAutoRun` calls it.
+`test/test-decisions.mjs` gained 11 checks for per-decision engagement.
+`test/test-gates.mjs` gained 8 for evidence staleness. `test/test-decisions-live.mjs`
+gained a check that `read_before_edit: false` turns off the steer before the edit and
+NOT the completion floor — the old assertion passed for the wrong reason, because a
+decision read in an earlier project made this project's ADR-0001 look read.
+
 ## [0.21.16] - 2026-11-30
-
-### Added
-
-- (describe changes for 0.21.16)
-
-## [0.21.15] - 2026-11-30
-
-A decision cited in an `edit` call was never credited.
-
-### The citation was in the edit, and only the top level was scanned
-
-`authoredText` read the agent's text from a fixed list of top-level fields
-(`content`, `newText`, `text`, `summary`, …). The `edit` tool carries its text in
-`edits[]`, so an agent that cited a decision in the text it was writing was never
-credited — the gate then asked it to cite a decision it had just cited, which is an
-unclosable gap of the same kind the decision gate exists to prevent.
-
-`authoredText` now also scans `input.edits[]`, and drops empty fields instead of
-joining them into a string of newlines (an empty call returned `"\n\n\n\n\n\n"`,
-not `""`). Six checks in `test/test-decisions.mjs` section 3c pin both, including
-that the text being *replaced* is not read as a citation.
 
 ### `gate.source.exclude` — a project declares what its suite covers
 
@@ -60,6 +102,29 @@ Two guards keep it a declaration rather than an escape hatch:
 `test/test-source-scope.mjs` (30 checks) pins the matcher, both guards, and the
 negative cases — including that a `**` glob cannot reach a sibling checkout or a
 `../` escape. `docs/source-scope.md` records the reasoning.
+
+
+
+
+## [0.21.15] - 2026-11-30
+
+A decision cited in an `edit` call was never credited.
+
+### The citation was in the edit, and only the top level was scanned
+
+`authoredText` read the agent's text from a fixed list of top-level fields
+(`content`, `newText`, `text`, `summary`, …). The `edit` tool carries its text in
+`edits[]`, so an agent that cited a decision in the text it was writing was never
+credited — the gate then asked it to cite a decision it had just cited, which is an
+unclosable gap of the same kind the decision gate exists to prevent.
+
+`authoredText` now also scans `input.edits[]`, and drops empty fields instead of
+joining them into a string of newlines (an empty call returned `"\n\n\n\n\n\n"`,
+not `""`). Six checks in `test/test-decisions.mjs` section 3c pin both, including
+that the text being *replaced* is not read as a citation.
+
+
+A decision cited in an `edit` call was never credited.
 
 ## [0.21.14] — 2026-11-23
 
@@ -1334,7 +1399,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.15.0] - 2026-11-06
 
-### Added
 
 - **ASF is an active process for all software work.** The first source change in a
   session opens a `small` run automatically. That includes edit/write tools, bash
@@ -1415,7 +1479,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.14.0] - 2026-11-02
 
-### Added
 
 - **Zero-context reviewer pass** (Phase 4 and Phase 7, large work): six read-only reviewer
   personas in `skills/aia-asf/agents/` (`design-critic`, `codebase-fitness`, `zoom-out`,
@@ -1477,7 +1540,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.13.5] - 2026-10-18
 
-### Added
 
 - **`test/test-packaging.mjs` — the artifact gate.** Checks the **packed** file set
   rather than the working tree: `index.ts`, the `skills/aia-asf` skill, its normative
@@ -1596,7 +1658,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.13.2] - 2026-10-16
 
-### Added
 
 - **The model gate is now store-agnostic in fact, not just in intent.** It knew
   SQL DDL and ORM cascade spellings and nothing else, so in a document, key-value,
@@ -1657,7 +1718,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.13.0] - 2026-10-16
 
-### Added
 
 - **The enforcement layer (`lib/gates/`, wired into `/asf`).** Until now every
   ASF gate was a sentence in a markdown file that the agent was asked to
@@ -1777,7 +1837,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.12.1] - 2026-10-14
 
-### Added
 
 - **06j §7 — who enforces the model gate.** The boundary is now written down:
   ASF states the obligation, and the loop guard enforces completion
@@ -1791,7 +1850,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.12.0] - 2026-10-14
 
-### Added
 
 - **The model gate (P27)** — ASF now inspects the data model, not only the code
   shape. A new mandatory reference, `references/06j-data-model.md`, gives the
@@ -1838,7 +1896,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.11.0] - 2026-10-12
 
-### Added
 
 - **Browser verification now follows what a change TOUCHES, and happens in the
   build (06b Rule 9, strengthened in place)**. The rule already existed, but
@@ -1876,7 +1933,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.10.0] - 2026-10-07
 
-### Added
 
 - **06b Rule 19 — test selection for the inner loop (P25)**. Rule 10's
   "full test suite green (not a subset)" is a **gate**, and it stays exactly
@@ -1914,7 +1970,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.9.2] - 2026-10-04
 
-### Added
 
 - **`references/06i-completeness.md` — the completeness standard (P24, mandatory)**.
   Newer models increasingly ship work that *looks* finished: a function whose body is
@@ -1973,7 +2028,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.9.0] - 2026-09-27
 
-### Added
 
 - **Indexed reference structure (P-index)** — SKILL.md now carries a reference
   index table (file → covers → read when) so the agent finds the right
@@ -2034,14 +2088,12 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.8.1] - 2026-09-25
 
-### Added
 
 - (describe changes for 0.8.1)
 
 
 ## [0.8.0] - 2026-09-12
 
-### Added
 
 - **Code Health Gate** — objective, configurable measurement of code
   convolution at three levels, replacing pure judgment with measurable
@@ -2072,7 +2124,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.7.0] - 2026-09-11
 
-### Added
 
 - **Absolute wait ceiling — 30 minutes (06b Rule 15)** — no single wait may
   exceed 30 min (1800s). Addresses the reported failure where tool calls waited
@@ -2125,7 +2176,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.6.0] - 2026-08-28
 
-### Added
 
 - **06c Rule 9 — Documents are code: refactor them when they outgrow
   editability** (new mandatory rule, Ai Applied tenet): when a document starts
@@ -2141,7 +2191,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.5.0] - 2026-08-28
 
-### Added
 
 - **06b Rule 15 — bound every long-running operation** (new mandatory QA rule):
   state the expected duration before running any long command (package installs,
@@ -2160,7 +2209,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.4.0] - 2026-08-28
 
-### Added
 
 - **Delegation reference `references/06d-delegation.md`** — codifies the two
   delegation mechanisms available to ASF work: **intercom** (message another
@@ -2192,7 +2240,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.3.0] - 2026-08-25
 
-### Added
 
 - **Mechanical spec-to-code traceability gate in `/asf verify`** (large work
   only) — reads the shared spec-memory task and validates every `met` spec's
@@ -2234,7 +2281,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.2.2] - 2026-08-14
 
-### Added
 
 - **Mandatory modularity & maintainability standard** (`references/06c-code-quality.md`) — 8 rules distilled from Bruno's Tunnel-project philosophy (small well-readable modules plugged in where needed; one authoritative implementation for shared functionality with a single escalation path; no hardcoding — config-driven; fully testable outside the host then integrated verbatim, same modules in tests and production; refactor what is too complex to understand; layered with clear one-way boundaries and an architecture writeup; full I/O debug logging with replay of stored data; nothing may break existing functionality) and reinforced by external research (SSOT, testability as design property, ports-and-adapters seams).
 
@@ -2247,7 +2293,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.2.1] - 2026-08-14
 
-### Added
 
 - **Scale-based flow.** Every ASF activation is now classified **small** or **large**:
   - **Small** (small features, minor bugfixes, small refactors) — runs **automatically**: no intake question barrage (at most one clarifying question), no research, no adversarial gate, no PLAN.md, no approval. State the intent, capture specs silently, implement test-first, verify, deliver.
@@ -2264,7 +2309,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 
 ## [0.2.0] - 2026-08-14
 
-### Added
 
 - **Mandatory testing & QA standard** (`references/06b-testing-qa.md`) — 11 rules distilled from real shipped-broken failures: test the packaged artifact (not just source), assert the observable end state, probe for silent failures, read the actual error before editing, clean-room verification against stale caches, a regression test for every bug fixed, test triggers *and* non-triggers, state-machine deadlock tests, mandatory browser testing for web surfaces, a definition-of-done checklist, and honest reporting.
 - **`/asf verify`** — an explicit definition-of-done gate that itemises the 9 required checks, points at the QA standard, and forbids self-certifying unverifiable specs.
@@ -2286,7 +2330,6 @@ Every guard above is pinned by a test that fails when the guard is removed.
 - **The `aia-asf` skill was never loaded.** Its YAML frontmatter description contained an unquoted colon (`The flow is: classify the work...`); a colon followed by a space starts a mapping in YAML, so the frontmatter failed to parse and pi silently skipped the skill. The extension's `/asf` commands worked, but the workflow skill itself was unavailable. The description is now a YAML block scalar with no inline colon.
 
 
-### Added
 
 - Initial release of the Ai Applied Agentic Software Factory.
 - ASF skill with 8 gated phases: classify, intake, research, specs, adversarial analysis, plan (approval gate), test-first implementation, verification & delivery.

@@ -28,7 +28,7 @@ import { measureRootSync, openAutoRun, gitDirty, numberConfig, projectOf } from 
 import { appendEvidence, queueSteer, reportGateError } from "../evidence.ts";
 import { gateStats, pendingSuiteRuns, pendingCleanRoom, suiteRuns, recordVerdict } from "../gate-state.ts";
 import { authority } from "../gate-state.ts";
-import { runtime, BLIND_EDIT_NUDGE_AFTER } from "../runtime.ts";
+import { runtime, noteMeasureRoot, BLIND_EDIT_NUDGE_AFTER } from "../runtime.ts";
 import { routeAsk } from "../../gates/input-channel.mjs";
 import { channelFor } from "../channel.ts";
 
@@ -92,8 +92,10 @@ async function observeActivation(toolName: string, input: Input): Promise<void> 
     if (call.path) {
       noteTouch(cur, call.path);
       // The run follows the code: whatever the session touches last is the project the
-      // gates, the config screen and a trace's testFile are judged against.
-      runtime.measureRoot = projectOf(call.path, runRoot()) ?? runtime.measureRoot;
+      // gates, the config screen and a trace's testFile are judged against. The
+      // decision state follows it too — ids are per-project, so a decision read in one
+      // checkout must not look read in another.
+      noteMeasureRoot(projectOf(call.path, runRoot()) ?? runtime.measureRoot);
     }
     cur.updatedAt = new Date().toISOString();
     await saveState(project, file);
@@ -226,11 +228,6 @@ async function handleBlock({ pi, res, park, config }: Refusal): Promise<{ block:
  * at settle, which is where evidence is checked.
  */
 async function observeCall({ toolName, input, ev, config }: { toolName: string; input: Input; ev: Event; config: Record<string, unknown> }): Promise<void> {
-  try {
-    await observeActivation(toolName, input);
-  } catch {
-    /* activation is an observer: it never breaks the call it watches */
-  }
   observeSuiteAttempt(input, ev);
   observeCleanRoom(input, ev);
   observeWebTouch(input);
@@ -266,6 +263,16 @@ export function registerToolCallHandler(pi: ExtensionAPI): void {
       const ev = event as Event;
       const toolName = String(ev.toolName || "");
       const input = ev.input || {};
+      // Activation FIRST: it is what moves the measured root to the project this call
+      // belongs to. Reading the config before it meant the first call in a new project
+      // applied the PREVIOUS project's config — `read_before_edit: false` set in one
+      // checkout was invisible in the next, and the register was read from one root
+      // while the switches came from another.
+      try {
+        await observeActivation(toolName, input);
+      } catch {
+        /* activation is an observer: it never breaks the call it watches */
+      }
       // Read once, hand it to whoever needs it: the gate below and the tracked-work
       // matcher both ask, and a second read is a second answer to the same question.
       const config = readProjectConfig(measureRootSync());

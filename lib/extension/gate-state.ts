@@ -83,6 +83,21 @@ export let passiveHeartbeatWritten = false;
 /** Re-anchoring is time-rate-limited AND count-limited per run. */
 export const MAX_REANCHORS_PER_RUN = 5;
 
+/**
+ * Reset the gate state that belongs to ONE RUN.
+ *
+ * `webTouched` is the sharpest case: a web change in run A demanded browser evidence
+ * for run B, which had touched no web at all — a gap the agent could not close
+ * because there was nothing to verify.
+ */
+export function resetRunScoped(): void {
+  webTouched = false;
+  blindMutations = 0;
+  blindNudged = false;
+  pendingCard = null;
+  passiveHeartbeatWritten = false;
+}
+
 /** Record one gate verdict. `scanned: 0` is examined-nothing, never a pass. */
 export function recordVerdict(gate: string, v: { fired?: boolean; scanned?: number }): void {
   const s = (gateStats[gate] ||= { verdicts: 0, fired: 0, confirmedFalse: 0, blocks: 0 });

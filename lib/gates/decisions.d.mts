@@ -16,6 +16,10 @@ export interface DecisionFacts {
   governedTouched?: GovernedHit[];
   cited?: string[];
   recorded?: string[];
+  /** Decisions this run superseded — superseding is the remedy the gate names. */
+  superseded?: string[];
+  /** The words of the decisions this run wrote: a record engages a decision by naming it. */
+  recordedText?: string;
   unreadGoverned?: string[];
   read?: string[];
   reopens?: ReopenHit[];

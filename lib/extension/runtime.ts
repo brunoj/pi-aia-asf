@@ -68,6 +68,18 @@ export interface RuntimeState {
   /** Decisions this run wrote. Recording is engaging with the register too. */
   decisionsRecorded: string[];
   /**
+   * Decisions this run superseded. Superseding IS engaging with the decision — it is
+   * the remedy the gate names — but the recorded id is the NEW decision, so without
+   * this list the superseded one still looked unengaged and the gap was unclosable.
+   */
+  decisionsSuperseded: string[];
+  /**
+   * The text of the decisions this run wrote. "Record that you are deliberately going
+   * a different way" only engages a decision if the record actually names it, so the
+   * gate reads the words instead of trusting the act.
+   */
+  decisionsRecordedText: string;
+  /**
    * Whether this run has already been offered a backfill. One offer per run: an
    * empty register is an invitation with a concrete list attached, not a nag, and
    * a steer repeated every turn is how guidance stops being read.
@@ -89,6 +101,65 @@ export interface RuntimeState {
   browserCalls: Array<{ tool: string; at: number }>;
 }
 
+/**
+ * Reset the runtime state that belongs to ONE RUN.
+ *
+ * Every gate that reads these says "this run": a decision cited in run A satisfied
+ * run B's decision floor, a decision read in run A counted as read in run B, and a
+ * browser call in run A satisfied run B's browser evidence. The run is the unit the
+ * gates judge, so it has to be the unit the state resets on.
+ *
+ * Deliberately NOT reset: `tracked` (a claimed work item belongs to the session's
+ * work, not to the run that happens to be open) and the re-anchor pacing counters
+ * (they pace the session, not the run).
+ */
+export function resetRuntimeRun(): void {
+  runtime.decisionsRead = [];
+  runtime.decisionsSteered = [];
+  runtime.decisionsCited = [];
+  runtime.decisionsRecorded = [];
+  runtime.decisionsSuperseded = [];
+  runtime.decisionsRecordedText = "";
+  runtime.browserCalls = [];
+  runtime.backfillOffered = false;
+  runtime.blindMutations = 0;
+  runtime.blindNudged = false;
+  runtime.steerFires = {};
+  runtime.reanchorsThisRun = 0;
+}
+
+/**
+ * The decision state belongs to the checkout being judged.
+ *
+ * `decisionsRead` is a flat list of ids and ids are per-project: reading ADR-0001 in
+ * one checkout made ADR-0001 look read in another, so the unread gap never fired
+ * there. The completion gate judges the run against ONE root (`measureRootFor`), so
+ * the state follows that root rather than accumulating across every checkout the
+ * session touched.
+ */
+export function noteMeasureRoot(root: string | null): void {
+  if (!root || runtime.measureRoot === root) return;
+  runtime.decisionsRead = [];
+  runtime.decisionsSteered = [];
+  runtime.decisionsCited = [];
+  runtime.decisionsRecorded = [];
+  runtime.decisionsSuperseded = [];
+  runtime.decisionsRecordedText = "";
+  runtime.measureRoot = root;
+}
+
+/**
+ * Keep the words of a decision this run wrote.
+ *
+ * "Record that you are deliberately going a different way" only engages a decision if
+ * the record names it; the gate reads the text rather than trusting the act, so a
+ * record about an unrelated file cannot silently satisfy every governed decision.
+ */
+export function noteRecordedText(decision: string, body: string): void {
+  const text = [decision, body].filter(Boolean).join(" ");
+  if (text) runtime.decisionsRecordedText = `${runtime.decisionsRecordedText} ${text}`.trim();
+}
+
 export const runtime: RuntimeState = {
   dirtyCache: null,
   lastSettleDecision: null,
@@ -107,6 +178,8 @@ export const runtime: RuntimeState = {
   decisionsSteered: [],
   decisionsCited: [],
   decisionsRecorded: [],
+  decisionsSuperseded: [],
+  decisionsRecordedText: "",
   /** One backfill offer per run — an empty register is offered, never nagged about. */
   backfillOffered: false,
   measureRoot: null,

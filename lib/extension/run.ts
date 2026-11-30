@@ -11,10 +11,10 @@ import { isProjectRoot } from "../project.mjs";
 import { ensureHome } from "../home.mjs";
 import { cpus, loadavg } from "node:os";
 import { renderRunCard, cardSummary, CARD_CEILING_BYTES } from "../run-card.mjs";
-import { ledger, suiteRuns, gateStats } from "./gate-state.ts";
+import { ledger, suiteRuns, gateStats, resetRunScoped } from "./gate-state.ts";
 import { appendEvidence } from "./evidence.ts";
 import { loadState, saveState } from "./state.ts";
-import { runtime } from "./runtime.ts";
+import { runtime, resetRuntimeRun, noteMeasureRoot } from "./runtime.ts";
 import { __resetRefusals } from "../gates/refusals.mjs";
 import { cardIndex, registerAt } from "../decisions/consult.mjs";
 import { hasSource } from "../decisions/backfill.mjs";
@@ -114,8 +114,12 @@ export async function openAutoRun(trigger: string, path: string | null): Promise
   // A new run gets its own backfill offer. The runtime is per-process, so without this
   // the "one offer per run" the comment promises would silently be one per session —
   // and a project opened twice would never hear about its missing register again.
-  runtime.backfillOffered = false;
-  runtime.measureRoot = path ? projectOf(path, runRoot()) ?? null : null;
+  // A run is the unit the gates judge, so it is the unit the state resets on. Without
+  // this, a decision cited in the previous run satisfied this one's decision floor.
+  resetRuntimeRun();
+  resetRunScoped();
+  runtime.measureRoot = null;
+  noteMeasureRoot(path ? projectOf(path, runRoot()) ?? null : null);
   const state: AsfState = {
     phase: "implementation",
     scale: "small",
@@ -146,12 +150,7 @@ export async function openAutoRun(trigger: string, path: string | null): Promise
   }
   await saveState(project, file);
   __resetRefusals();
-  runtime.blindMutations = 0;
-  runtime.blindNudged = false;
   runtime.lastMutationAt = Date.now();
-  // The steer budget belongs to a run: a fresh run's first subset is worth one
-  // reminder, and inheriting the previous run's count would silence it.
-  runtime.steerFires = {};
   appendEvidence({ kind: "run-open", runId: state.runId, auto: true, trigger, project });
   runtime.pendingCard = { text: cardFor(state), reason: "activation" };
   return state;

@@ -222,7 +222,14 @@ export async function run({ events }) {
     q.write(".asf/config.json", JSON.stringify({ "gate.decisions.read_before_edit": false, "gate.decisions.inject": false }));
     await toolCall("write", { path: "src/a.ts", content: "export const a = 1;\n" });
     const off = await settleAll([]);
-    chk("read_before_edit=false: no read steer", !/action=get/.test(textOf(off?.entries, "asf-steer")));
+    // The switch turns off the STEER BEFORE THE EDIT, not the completion floor: the
+    // run still changed governed code it never read, and `gate.decisions.at_settle`
+    // is the switch for that. Asserting "no action=get anywhere" conflated the two —
+    // and it passed for the wrong reason, because a decision read in an earlier
+    // project made this project's ADR-0001 look read.
+    chk("read_before_edit=false: no read steer before the edit", !/before the edit/.test(textOf(off?.entries, "asf-steer")));
+    chk("but the completion floor still asks for the decision it never read",
+      /ADR-0001 govern\(s\) files this run changed and was never read this run/.test(textOf(off?.entries, "asf-completion-gate")));
     chk("inject=false: the card carries no decision block", !/decisions in force/.test(textOf(off?.entries, "asf-run-card")));
     q.cleanup();
 

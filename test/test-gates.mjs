@@ -269,6 +269,37 @@ const bNaOther = createLedger();
 bNaOther.append({ kind: "browser-na", reason: "server-side retry policy only; no UI consumes this module", root: "/work/other" });
 check("NEGATIVE: a structured n/a from another checkout does not close this one's gap", sessionFacts(bNaOther, { webTouched: true, root: "/work/this" }).missing.some((g) => /browser/.test(g)));
 
+// Evidence about code that has since changed is evidence about the OLD code. The
+// suite gate already compared its green against the newest source change; the health
+// and browser gates did not, so measuring health and then editing closed the run on a
+// verdict about code that no longer existed.
+const T0 = Date.parse("2026-01-01T00:00:00Z");
+const iso = (ms) => new Date(ms).toISOString();
+
+const hFresh = createLedger();
+hFresh.append({ kind: "health-run", level: "standard", verdict: "pass", scanned: 8, root: "/work/this" }, { at: iso(T0) });
+check("a health verdict recorded after the last source change closes the gap",
+  !sessionFacts(hFresh, { scale: "standard", root: "/work/this", lastMutationAt: T0 - 1000 }).missing.some((g) => /health gate/.test(g)));
+const hStaleFacts = sessionFacts(hFresh, { scale: "standard", root: "/work/this", lastMutationAt: T0 + 1000 });
+check("POSITIVE: a health verdict recorded BEFORE the last source change does not",
+  hStaleFacts.missing.some((g) => /predates this run's last source change/.test(g)), hStaleFacts.missing.join("; ").slice(0, 110));
+check("the stale-health gap names the tool that closes it", /asf_health/.test(hStaleFacts.missing.join(" ")));
+check("a stale verdict blocks at small scale too (it is a measurement, not a ceremony)",
+  sessionFacts(hFresh, { scale: "small", root: "/work/this", lastMutationAt: T0 + 1000 }).missing.some((g) => /predates/.test(g)));
+check("NEGATIVE: with no mutation clock there is nothing to be stale against",
+  !sessionFacts(hFresh, { scale: "standard", root: "/work/this", lastMutationAt: 0 }).missing.some((g) => /predates/.test(g)));
+
+const bFresh = createLedger();
+bFresh.append({ kind: "browser-verify", page: "/orders", action: "loaded", assertion: "rows render", root: "/work/this" }, { at: iso(T0) });
+check("a browser verification recorded after the last source change closes the gap",
+  !sessionFacts(bFresh, { webTouched: true, root: "/work/this", lastMutationAt: T0 - 1000 }).missing.some((g) => /browser/.test(g)));
+check("POSITIVE: a browser verification recorded BEFORE the last source change does not",
+  sessionFacts(bFresh, { webTouched: true, root: "/work/this", lastMutationAt: T0 + 1000 }).missing.some((g) => /predates this run's last source change/.test(g)));
+const bNaFresh = createLedger();
+bNaFresh.append({ kind: "browser-na", reason: "no UI consumes this module", root: "/work/this" }, { at: iso(T0) });
+check("NEGATIVE: an n/a is a statement about the run, not a measurement of a page, so it does not go stale",
+  !sessionFacts(bNaFresh, { webTouched: true, root: "/work/this", lastMutationAt: T0 + 1000 }).missing.some((g) => /browser/.test(g)));
+
 const bNoRoot = createLedger();
 bNoRoot.append({ kind: "browser-verify", page: "/orders", action: "loaded", assertion: "rows render" });
 check("NEGATIVE: unlabelled browser evidence is never held against the run", !sessionFacts(bNoRoot, { webTouched: true, root: "/work/this" }).missing.some((g) => /browser/.test(g)), sessionFacts(bNoRoot, { webTouched: true, root: "/work/this" }).missing.join("; "));

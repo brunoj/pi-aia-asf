@@ -114,10 +114,17 @@ let lastCredibleRoot: string | null = null;
 export function measureRootSync(): string {
   // The runtime value is set when a source file is touched; the shared answer is
   // what the async path last vouched for. Neither may be the home directory.
-  if (isCredibleRoot(runtime.measureRoot)) return runtime.measureRoot as string;
-  if (lastCredibleRoot) return lastCredibleRoot;
+  //
+  // Both must also be RELATED to the current workspace. `runRoot()` is the git root
+  // of the session's cwd, and a session that moves to another checkout keeps the old
+  // root in memory — so the first call in the new project read the OLD project's
+  // config while reading the NEW project's decision register. One call, two projects,
+  // and `read_before_edit: false` set in one was invisible in the other.
   const here = runRoot();
-  return isCredibleRoot(here) ? here : here;
+  const related = (c: string | null) => !!c && (c === here || c.startsWith(`${here}/`) || here.startsWith(`${c}/`));
+  if (isCredibleRoot(runtime.measureRoot) && related(runtime.measureRoot)) return runtime.measureRoot as string;
+  if (isCredibleRoot(lastCredibleRoot) && related(lastCredibleRoot)) return lastCredibleRoot as string;
+  return here;
 }
 
 export async function measureRoot(): Promise<string> {

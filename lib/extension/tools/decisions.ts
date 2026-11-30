@@ -24,7 +24,7 @@ import { readProjectConfig } from "../../gates/config.mjs";
 import { runRoot, projectName } from "../paths.ts";
 import { measureRoot } from "../run.ts";
 import { loadState } from "../state.ts";
-import { runtime } from "../runtime.ts";
+import { runtime, noteRecordedText } from "../runtime.ts";
 import { appendEvidence } from "../evidence.ts";
 import type { DecisionRecord } from "../../decisions/schema.d.mts";
 
@@ -145,16 +145,11 @@ async function getAction(root: string, id: string): Promise<ActionOut> {
 
 async function matchAction(root: string, filePath: string): Promise<ActionOut> {
   const { records } = registerAt(root, config(root));
-  const hit = records.filter((r) => r.status === "accepted" && matches(r, filePath));
+  const hit = records.filter((r) => r.status === "accepted" && matchesAny(filePath, r.applies_to || []));
   const text = hit.length
     ? `${filePath} is governed by:\n${renderList(hit)}\n\nRead them with action=get before changing the file.`
     : `No accepted decision governs ${filePath}.`;
   return { text, ok: true, count: hit.length };
-}
-
-/** The register's own matcher — one implementation, never a second one here. */
-function matches(r: DecisionRecord, filePath: string): boolean {
-  return matchesAny(filePath, r.applies_to || []);
 }
 
 async function recordAction(root: string, p: Record<string, unknown>): Promise<ActionOut> {
@@ -172,6 +167,7 @@ async function recordAction(root: string, p: Record<string, unknown>): Promise<A
   }
   runtime.decisionsRead.push(String(out.id));
   if (!runtime.decisionsRecorded.includes(String(out.id))) runtime.decisionsRecorded.push(String(out.id));
+  noteRecordedText(str(p.decision), str(p.body));
   appendEvidence({ kind: "decision-record", id: out.id, file: out.file });
   return { text: `Recorded ${out.id} at ${out.file}\n\n${renderProblems(out.problems || [])}`, ok: true, id: String(out.id) };
 }
@@ -194,6 +190,12 @@ async function supersedeAction(root: string, p: Record<string, unknown>): Promis
   });
   if (!out.ok) return { text: `Not superseded:\n${renderProblems(out.problems || [])}`, ok: false };
   if (!runtime.decisionsRecorded.includes(String(out.id))) runtime.decisionsRecorded.push(String(out.id));
+  // Superseding is the remedy the gate names, so the superseded id has to count as
+  // engaged — the recorded id is the NEW decision, and without this the old one
+  // still looked untouched and the gap could never close.
+  const old = String(out.superseded || "");
+  if (old && !runtime.decisionsSuperseded.includes(old)) runtime.decisionsSuperseded.push(old);
+  noteRecordedText(str(p.decision), str(p.body));
   appendEvidence({ kind: "decision-supersede", id: out.id, superseded: out.superseded });
   return { text: `${out.superseded} is superseded by ${out.id}; both halves of the link are written.`, ok: true, id: String(out.id) };
 }

@@ -208,6 +208,10 @@ export async function evaluateRun(project: string, state: AsfState, pi?: Extensi
     // Which checkout the suite has to have run in. Without it a green suite in one
     // project of a multi-checkout session satisfied another project's gate.
     root,
+    // Evidence about code that has since changed is evidence about the old code. The
+    // suite gate already compared against this; the health and browser gates did not,
+    // so measuring and then editing closed the run on a stale verdict.
+    lastMutationAt: since,
   });
 }
 

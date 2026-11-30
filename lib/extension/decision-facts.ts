@@ -37,6 +37,8 @@ export function decisionFacts(state: AsfState) {
       governedTouched,
       cited: runtime.decisionsCited,
       recorded: runtime.decisionsRecorded,
+      superseded: runtime.decisionsSuperseded,
+      recordedText: runtime.decisionsRecordedText,
       unreadGoverned: ids,
       read: runtime.decisionsRead,
       reopens: reopensNow(state.objective, records),
