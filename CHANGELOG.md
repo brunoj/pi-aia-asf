@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.17] - 2026-11-30
+
 Six ways a gate answered a question about the wrong run, the wrong project, or the
 wrong code.
 
