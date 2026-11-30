@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.19] - 2026-11-30
+
 The delivery report was a decoration, and three gate modules were never called.
 
 ### The Definition of Done rendered ticks nobody computed
