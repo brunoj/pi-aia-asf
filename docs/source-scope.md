@@ -62,9 +62,24 @@ than an escape:
   it. The exclusion says so out loud instead of pretending a 30-minute run proved
   something.
 
+## Where it lives
+
+- `lib/gates/config.mjs` — `sourceExclusions(projectDir)`, the one reader (the
+  activation observer and the run card must agree, so there is one copy).
+- `lib/activation.mjs` — `isExcluded(path, globs, root)`, `isSourcePath(p, exclude,
+  root)`, `bashWritesSource(cmd, exclude, root)`, `classifyToolCall(name, input,
+  { exclude, root })`. The matcher is `lib/decisions/glob.mjs`, the same one the
+  decision register uses.
+- `lib/extension/handlers/tool-call.ts` — `observeActivation` reads the config of the
+  project the path belongs to (not the session workspace) and, for an excluded path,
+  calls `noteOutOfScope` instead of marking the run mutated.
+- `lib/run-card.mjs` — the `sourceExcluded` line, in `body` so the byte-ceiling
+  fallbacks never drop it.
+
 ## Tests
 
-`test/test-source-scope.mjs` pins the matcher, the guards, and the negative cases: an
-excluded path is still touched, an unexcluded source path still sets `sourceMutated`,
-and a config edit is still a source change. Per ADR-0002 the suite runs under
+`test/test-source-scope.mjs` (30 checks) pins the matcher, the guards, and the
+negative cases: an excluded path is still touched, an unexcluded source path still
+sets `sourceMutated`, a config edit is still a source change, and a `**` glob cannot
+reach a sibling checkout or a `../` escape. Per ADR-0002 the suite runs under
 `ASF_STATE_ROOT`, so none of it writes a developer's live run state.

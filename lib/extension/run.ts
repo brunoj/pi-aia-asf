@@ -18,7 +18,7 @@ import { runtime } from "./runtime.ts";
 import { __resetRefusals } from "../gates/refusals.mjs";
 import { cardIndex, registerAt } from "../decisions/consult.mjs";
 import { hasSource } from "../decisions/backfill.mjs";
-import { readProjectConfig } from "../gates/config.mjs";
+import { readProjectConfig, sourceExclusions } from "../gates/config.mjs";
 import type { AsfState } from "./types.ts";
 // Root resolution lives in its own module (0.21.11); re-exported so the one import
 // a caller needs is still `run.ts`.
@@ -92,6 +92,7 @@ export function cardFor(state: AsfState | null, nextStep?: string, remedy?: stri
     nextStep: step,
     remedy,
     filesTouched: state.filesTouched,
+    sourceExcluded: sourceExclusions(measureRootFor(state)),
     ticketId: state.ticketId,
     auto: state.auto,
     steers: state.steers,

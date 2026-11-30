@@ -24,11 +24,36 @@ joining them into a string of newlines (an empty call returned `"\n\n\n\n\n\n"`,
 not `""`). Six checks in `test/test-decisions.mjs` section 3c pin both, including
 that the text being *replaced* is not read as a citation.
 
-### `docs/source-scope.md`
+### `gate.source.exclude` — a project declares what its suite covers
 
-The design for `gate.source.exclude`: why `isSourcePath` (extension-based, "would a
-programmer write this?") is the wrong proxy for the completion gate, which needs
-"can the suite tell whether this file is correct?". Not yet implemented.
+`isSourcePath` answers "would a programmer write this file?". That is the right
+question for *opening* a run and the wrong one for the completion gate, which needs
+"can the suite tell whether this file is correct?". The two agree for application
+source and disagree for operational scripts: `.deploy-0567.sh` and
+`.bmx-0567-verify.js` are source by extension and invisible to the platform suite, so
+the gate demanded a 30-minute full run that validated nothing about the change.
+
+A project may now declare its own layout:
+
+```json
+{ "gate.source.exclude": [".deploy-*.sh", ".bmx-*.js", "scripts/ops/**"] }
+```
+
+Globs are project-relative and use the decision register's matcher (`*` does not
+cross a directory, `**` does). An excluded path is still **touched** — it appears on
+the run card and in the evidence trail — it simply does not set `sourceMutated`, so
+it does not open a run and does not demand a suite run.
+
+Two guards keep it a declaration rather than an escape hatch:
+
+1. `.asf/config.json` is itself a source path, so the run that adds an exclusion still
+   owes a suite run. It only helps the next run.
+2. The run card names the exclusion every run, in a section the byte-ceiling
+   fallbacks never drop. A silent exclusion is the failure mode this guard prevents.
+
+`test/test-source-scope.mjs` (30 checks) pins the matcher, both guards, and the
+negative cases — including that a `**` glob cannot reach a sibling checkout or a
+`../` escape. `docs/source-scope.md` records the reasoning.
 
 ## [0.21.14] — 2026-11-23
 

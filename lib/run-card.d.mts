@@ -8,6 +8,7 @@ export interface RunCardInput {
   nextStep?: string;
   remedy?: string;
   filesTouched?: string[];
+  sourceExcluded?: string[];
   ticketId?: string;
   auto?: boolean;
   steers?: number;

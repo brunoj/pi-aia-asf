@@ -21,7 +21,7 @@ import { noteTrackedCall, matchersFromConfig } from "../../gates/tracked.mjs";
 import { observeDecisions } from "./observe-decisions.ts";
 import { observeCleanRoom, observeSuiteAttempt, observeWebTouch, observeBrowserCall, observeSpecTransition, observeTrackedWork } from "./observe-work.ts";
 import type { Input, Event } from "./observed.ts";
-import { readProjectConfig } from "../../gates/config.mjs";
+import { readProjectConfig, sourceExclusions } from "../../gates/config.mjs";
 import { projectName, runRoot } from "../paths.ts";
 import { loadState, saveState, noteTouch } from "../state.ts";
 import { measureRootSync, openAutoRun, gitDirty, numberConfig, projectOf } from "../run.ts";
@@ -47,16 +47,40 @@ function nudgeBlindEdits(file: Awaited<ReturnType<typeof loadState>>, path: stri
   appendEvidence({ kind: "steer", gate: "blind-edits", count: runtime.blindMutations });
 }
 
+/**
+ * Record an out-of-scope write on the open run without marking it a mutation.
+ *
+ * Out of source scope (docs/source-scope.md): the run still did this work, so it is
+ * recorded on the card and in the evidence trail — it just does not set
+ * `sourceMutated`, so it does not open a run and does not demand a suite run the
+ * suite could never make meaningful.
+ */
+async function noteOutOfScope(project: string, path: string | null): Promise<void> {
+  if (!path) return;
+  const open = await loadState(project);
+  const cur = open.current;
+  if (!cur || cur.phase === "none") return;
+  noteTouch(cur, path);
+  cur.updatedAt = new Date().toISOString();
+  await saveState(project, open);
+}
+
 /** A source mutation either opens a run or feeds the one already open (P1). */
 async function observeActivation(toolName: string, input: Input): Promise<void> {
-  const call = classifyToolCall(toolName, input);
-  if (!call.mutates || !call.source) return;
+  // The exclusion globs are relative to the project the path belongs to, not to the
+  // session workspace: a deploy script in checkout A must not be excluded by
+  // checkout B's config.
+  const raw = typeof input?.path === "string" ? input.path : typeof input?.file_path === "string" ? input.file_path : null;
+  const root = (raw ? projectOf(raw, runRoot()) : null) ?? measureRootSync();
+  const call = classifyToolCall(toolName, input, { exclude: sourceExclusions(root), root });
+  if (!call.mutates) return;
+  const project = projectName();
+  if (!call.source) return noteOutOfScope(project, call.path);
   // The mutation clock the publish floor compares the suite runs against. Set for
   // EVERY source mutation, a passive run included: "no steering" is not "no floor"
   // — the irreversibility floor holds in passive mode, so it must not be able to
   // publish on a green that predates the edit.
   runtime.lastMutationAt = Date.now();
-  const project = projectName();
   const file = await loadState(project);
   const decision = activationDecision({ call, activeRun: file.current, passiveRunId: file.current?.passiveRunId });
   if (decision.activate) {
