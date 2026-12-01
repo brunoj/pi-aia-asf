@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.23] - 2026-12-01
+
 ### Two wordings for one rule, and the vague one survived
 
 The settle gate's dangling-work steer was fixed to name the park tool and the item
