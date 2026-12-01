@@ -19,6 +19,13 @@ const testFile = process.argv[3];
  */
 if (!process.env.ASF_STATE_ROOT) {
   process.env.ASF_STATE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "asf-harness-state-"));
+  // Every suite run creates one of these. Nothing removed them, so a few thousand
+  // runs filled /tmp — and a full /tmp makes an unrelated `write` fail with
+  // `Unknown system error -122`, which looks like a release bug and costs a whole
+  // suite re-run to discover it is not.
+  process.on("exit", () => {
+    try { fs.rmSync(process.env.ASF_STATE_ROOT, { recursive: true, force: true }); } catch {}
+  });
 }
 
 // --- Mock ExtensionAPI ---

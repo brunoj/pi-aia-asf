@@ -91,6 +91,14 @@ check("the registry recorded a shasum", /^[0-9a-f]{40}$/.test(entry?.dist?.shasu
 console.log("\n── 2 — install it from the registry into a fresh prefix ─────");
 // ---------------------------------------------------------------------------
 const tmp = mkdtempSync(join(tmpdir(), "asf-published-"));
+// Clean up on EVERY exit path, not just the happy one. The cleanup used to live in
+// `finish()`, so a throw anywhere above it left the install tree behind — and that
+// tree is hundreds of megabytes of node_modules. On a small /tmp that is how a
+// release fails with `Unknown system error -122` on write, and how the next release
+// has to re-run the whole suite to find out.
+process.on("exit", () => {
+  try { rmSync(tmp, { recursive: true, force: true }); } catch {}
+});
 const installDir = join(tmp, "install");
 mkdirSync(installDir, { recursive: true });
 

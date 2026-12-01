@@ -32,8 +32,20 @@ const section = (s) => console.log(`\n=== ${s} ===`);
 function git(dir, ...args) {
   return gitExec("git", args, { cwd: dir, stdio: "ignore" });
 }
+// Every repo this suite makes is registered for removal on exit. Nothing removed
+// them, so a few hundred runs left a few hundred git repos in /tmp — and a full /tmp
+// makes an unrelated write fail with `Unknown system error -122`, which reads as a
+// release bug and costs a whole suite re-run to rule out.
+const scratch = [];
+process.on("exit", () => {
+  for (const d of scratch) {
+    try { fs.rmSync(d, { recursive: true, force: true }); } catch {}
+  }
+});
+
 function makeRepo({ committed = true } = {}) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "asf-base-")));
+  scratch.push(dir);
   git(dir, "init", "-q");
   git(dir, "config", "user.email", "t@t");
   git(dir, "config", "user.name", "t");
