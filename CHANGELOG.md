@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.21] - 2026-12-01
+
+### Added
+
+- (describe changes for 0.21.21)
+
 ## [0.21.20] - 2026-11-30
 
 ### The independent reviewer gate was a rule in markdown
