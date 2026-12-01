@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.28] - 2026-12-01
+
+### Added
+
+- (describe changes for 0.21.28)
+
 ## [0.21.27] - 2026-12-01
 
 ### The suite filled `/tmp`, and a full `/tmp` looks like a release bug
