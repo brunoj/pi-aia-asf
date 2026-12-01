@@ -36,6 +36,7 @@ import {
   checkHealth,
   checkModel,
   checkPerfContract,
+  checkPerfEvidence,
   checkDocs,
   checkSecurity,
 } from "../lib/gates/dod-checks.mjs";
@@ -298,7 +299,7 @@ section("12. every item carries a check, and every check is reachable");
   const checks = [
     checkBuild, checkTests, checkRegression, checkTriggers, checkArtifact, checkObservable,
     checkBrowser, checkSpecs, checkTrace, checkHealth, checkSecrets, checkModel, checkSecurity,
-    checkPerfContract, checkSurface, checkE2e, checkDocs, checkReview, checkAnswered,
+    checkPerfContract, checkPerfEvidence, checkSurface, checkE2e, checkDocs, checkReview, checkAnswered,
   ];
   chk("every DoD item declares a check", DOD_ITEMS.every((i) => typeof i.check === "function"));
   chk("no item still carries a hardcoded verified flag", DOD_ITEMS.every((i) => !("verified" in i)));

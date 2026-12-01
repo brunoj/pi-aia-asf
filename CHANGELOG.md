@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Eleven parameters that resolved perfectly and changed nothing
+
+`/asf config --check` reported `perf.target`, `perf.cheapBudgetSeconds`,
+`perf.scheduledBudgetSeconds`, all five `bench.*` knobs, `scan.fullScanRows`,
+`scan.queryBudgetPerRequest` and `scale.linearity` as *declared but no gate reads it*.
+Each one resolved, showed a band, calibrated against project measurements — and was
+read by nothing. A project that set one believed it had changed behaviour.
+
+The gates now exist and read them:
+
+- `lib/gates/perf-evidence.mjs` — reads `.asf/perf/*.json`, and enforces
+  `valid.scannedZeroIsPass`: a gate that examined nothing returns `no-evidence`, never
+  `pass`.
+- `lib/gates/perf-tripwires.mjs` — the CI-cheap tier: `queryBudget` (N+1),
+  `planScan` (full table scan), `load` (throughput-per-load linearity).
+- `lib/gates/bench-gate.mjs` — significance plus effect size, refusing a comparison
+  that is not interleaved, whose raw samples were discarded, whose arms are too small,
+  or whose machine is busy.
+- `lib/gates/perf-placement.mjs` — charges each scenario against its tier budget, and
+  resolves the declared target (`no-default: needs a declared target` when there is
+  none, never an invented number).
+- `lib/gates/perf-dod.mjs` — the Definition of Done item that runs all six gates.
+
+Two of the three non-adaptive constants were also lying about being unconsumed:
+`valid.interleavedComparison` and `valid.rawSamplesRetained` are exactly what the
+benchmark gate reads, and the exemption that called them unconsumable was hiding a
+real consumer. The exemption is now narrower — a non-adaptive constant is exempt only
+when its gate is `all`.
+
+`test/test-perf-gates.mjs` proves each parameter changes a verdict in both directions
+(147 checks), and every one is mutation-checked: hardcoding the parameter's value in
+the gate makes the suite fail. The old `test-performance-gates.mjs` had local
+re-implementations of these gates as fixtures, so it proved the fixture and not the
+product; it now calls the real gates.
+
 ## [0.21.25] - 2026-12-01
 
 ### `/asf rules` never worked in an installed copy

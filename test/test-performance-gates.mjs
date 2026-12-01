@@ -26,6 +26,7 @@ import {
 import { validatePerfAcceptance, renderAcceptance } from "../lib/gates/acceptance.mjs";
 import { checkGate, assertCoverage, reset } from "./gate-harness.mjs";
 import { PARAMS } from "../lib/gates/defaults.mjs";
+import { queryBudgetGate, planScanGate, loadGate } from "../lib/gates/perf-tripwires.mjs";
 
 const results = [];
 const check = (name, cond, detail = "") => {
@@ -153,30 +154,23 @@ check("the factor can only ever make the gate more cautious", PARAMS["bench.load
 // ─── query-count tripwire and plan scan (P30 phase 1) ──────────────────────
 section("CI-cheap tier — the tripwires that run on every commit");
 
-const queryTripwire = (queries, n) => {
-  const budget = PARAMS["scan.queryBudgetPerRequest"].general;
-  return { fired: queries > budget, scanned: n, queries };
-};
+// The gate is the real one now. These fixtures used to be local re-implementations of
+// a gate that did not exist, so the suite proved the fixture and not the product.
+const budget = PARAMS["scan.queryBudgetPerRequest"].general;
 reset();
 const tripwireFails = checkGate({
   name: "queryBudget",
-  run: (input) => {
-    const budget = PARAMS["scan.queryBudgetPerRequest"].general;
-    if (typeof input.queries !== "number") return { fired: false, scanned: 0 };
-    return { fired: input.queries > budget, scanned: input.n ?? 1, queries: input.queries };
-  },
-  fire: [{ queries: 41, n: 40 }, { queries: 21, n: 20 }],
-  nearMiss: [{ queries: 3, n: 10 }, { queries: 20, n: 20 }, { queries: 1, n: 1 }],
+  run: (input) => queryBudgetGate([{ scenario: "fixture", queriesPerRequest: input.queries }], { budget }),
+  fire: [{ queries: 41 }, { queries: 21 }],
+  nearMiss: [{ queries: 3 }, { queries: 20 }, { queries: 1 }],
 });
 check("the N+1 tripwire fires and passes on the right cases", tripwireFails.length === 0, tripwireFails.join(" | "));
-check("the tripwire scales with n, which is the whole point", queryTripwire(11, 10).fired === false && queryTripwire(41, 40).fired === true);
+check("the tripwire catches the scaling shape, not the constant",
+  queryBudgetGate([{ scenario: "n10", queriesPerRequest: 11 }], { budget }).fired === false &&
+    queryBudgetGate([{ scenario: "n40", queriesPerRequest: 41 }], { budget }).fired === true);
 
-const planScan = (input) => {
-  const threshold = PARAMS["scan.fullScanRows"].general;
-  const rows = input && input.rows;
-  if (typeof rows !== "number") return { fired: false, scanned: 0 };
-  return { fired: rows > threshold, scanned: 1, rows };
-};
+const scanThreshold = PARAMS["scan.fullScanRows"].general;
+const planScan = (input) => planScanGate([{ scenario: "fixture", planRows: input && input.rows }], { threshold: scanThreshold });
 const planFails = checkGate({
   name: "planScan",
   run: planScan,
@@ -189,16 +183,7 @@ check("the full-scan threshold is a starting value and says so", /starting value
 // ─── scalability (P32) ─────────────────────────────────────────────────────
 section("scalability — the shape, not a single number");
 
-const linearity = (input) => {
-  const steps = (input && input.steps) || [];
-  const ok = steps.length >= 3;
-  if (!ok) return { fired: false, scanned: steps.length };
-  const ratios = steps.map((s) => s.throughput / s.load);
-  const min = Math.min(...ratios);
-  const max = Math.max(...ratios);
-  const slope = min / max;
-  return { fired: slope < PARAMS["scale.linearity"].general, scanned: steps.length, slope };
-};
+const linearity = (input) => loadGate([{ scenario: "fixture", loadSteps: (input && input.steps) || [] }], { linearity: PARAMS["scale.linearity"].general });
 const scaleFails = checkGate({
   name: "load",
   run: linearity,
@@ -212,7 +197,7 @@ const scaleFails = checkGate({
   ],
 });
 check("the scalability gate fires on a plateau and clears on linear scaling", scaleFails.length === 0, scaleFails.join(" | "));
-check("too few load steps is reported as scanned, not as a pass", linearity([{ load: 1, throughput: 10 }]).scanned < 3);
+check("too few load steps is reported as no-evidence, not as a pass", linearity([{ load: 1, throughput: 10 }]).verdict === "no-evidence");
 
 // ─── perf placement (P34) ──────────────────────────────────────────────────
 section("performance placement — the tiering is the deliverable");
