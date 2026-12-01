@@ -49,7 +49,7 @@ export function decideSettlement(
     decisionGaps?: { gate?: string; gap: string; remedy: string }[];
   },
 ): SettleDecision;
-export function renderCompletionGate(decision: { missing: string[]; park?: ParkRequest }): string;
+export function renderCompletionGate(decision: { missing: string[]; park?: ParkRequest; reported?: string[] } | null): string;
 export function classifyPark(missing?: string[]): ParkRequest | null;
 export function steerFingerprint(missing?: string[]): string;
 export const MAX_STEERS: number;

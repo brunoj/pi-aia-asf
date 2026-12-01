@@ -461,5 +461,43 @@ section("17. the reviewer gate: large work only, and citations must resolve");
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
+// ---------------------------------------------------------------------------
+section("18. a gate that never ran is not a gate that passed");
+// ---------------------------------------------------------------------------
+{
+  const { renderCompletionGate } = await import("../lib/gates/settle.mjs");
+  // The report passed `runtime.lastSettleDecision || { missing: [] }`, so a session
+  // where the gate had never run rendered "all session facts recorded: health verdict,
+  // full-suite green run, browser verification" — a pass for a check that did not
+  // happen, in the one document whose job is to prevent exactly that.
+  // Wrapped: without the guard the renderer throws on `null.reported`, and a crash is
+  // a less readable failure than a named check.
+  let never;
+  try {
+    never = renderCompletionGate(null);
+  } catch (e) {
+    never = `THREW: ${e && e.message}`;
+  }
+  chk("NEGATIVE: no decision is not a pass", !/all session facts recorded/.test(never), never);
+  chk("and it says the gate has not run", /has not run this session/.test(never), never);
+  chk("and that nothing is verified", /nothing is verified/.test(never), never);
+
+  const clean = renderCompletionGate({ missing: [], reported: [] });
+  chk("a decision with no gaps does say the facts are recorded", /all session facts recorded/.test(clean), clean);
+
+  const gaps = renderCompletionGate({ missing: ["the suite was not run"] });
+  chk("a decision with gaps lists them", /the suite was not run/.test(gaps));
+  chk("and says they are not verified", /not verified/.test(gaps));
+
+  const reported = renderCompletionGate({ missing: [], reported: ["a human must sign this"] });
+  chk("a human-only gap is reported, not read as clean", /a human must sign this/.test(reported) && !/all session facts recorded/.test(reported), reported);
+
+  // The caller must pass null, not a fabricated empty decision.
+  const src = fs.readFileSync(new URL("../lib/extension/commands/inspect.ts", import.meta.url), "utf-8");
+  chk("NEGATIVE: the report does not fabricate an empty decision",
+    !/lastSettleDecision \|\| \{ missing: \[\] \}/.test(src));
+  chk("it passes null so the renderer can tell the difference", /lastSettleDecision \|\| null/.test(src));
+}
+
 console.log(`\n${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);

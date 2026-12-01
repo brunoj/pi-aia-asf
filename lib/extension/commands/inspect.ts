@@ -150,7 +150,8 @@ export async function cmdReport(args: string[]): Promise<string> {
     ledger,
     authority,
     gateStats,
-    completion: runtime.lastSettleDecision || { missing: [] },
+    // `null` when the gate never ran — not `{missing: []}`, which renders as a pass.
+    completion: runtime.lastSettleDecision || null,
     root,
     specs,
     artifacts: taskArtifacts(root),
@@ -168,7 +169,7 @@ export function cmdGates(): string {
   return [
     renderLedger(ledger),
     renderAuthority(authority, gateStats),
-    renderCompletionGate(runtime.lastSettleDecision || { missing: [] }),
+    renderCompletionGate(runtime.lastSettleDecision || null),
   ].join("\n\n");
 }
 

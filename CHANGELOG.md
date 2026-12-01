@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The delivery report said the completion gate passed when it had never run
+
+`/asf report` passed `runtime.lastSettleDecision || { missing: [] }`, and the renderer
+read an empty `missing` as "all session facts recorded: health verdict, full-suite green
+run, browser verification or structured n/a, delivery-report sections". A session that
+had recorded none of those rendered a pass — in the one document whose job is to prevent
+exactly that. `/asf gates` had the same line.
+
+`null` now means "the gate never ran" and says so. It is not the same as "it ran and
+found nothing", and the renderer is the only place that can tell the difference.
+
 ## [0.21.21] - 2026-12-01
 
 ### A documented command that printed nothing

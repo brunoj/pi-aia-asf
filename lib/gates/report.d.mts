@@ -48,7 +48,8 @@ export function renderDeliveryReport(input: {
   ledger: Ledger;
   authority: Authority;
   gateStats?: Record<string, GateStat>;
-  completion?: { missing: string[]; exhausted?: boolean };
+  /** `null` means the gate never ran this session — not the same as "it ran and found nothing". */
+  completion?: { missing: string[]; exhausted?: boolean; reported?: string[]; park?: { reason: string } } | null;
   root?: string;
   specs?: Array<{ id?: string; requirement?: string; status?: string }>;
   artifacts?: Array<{ path?: string; text?: string }>;
