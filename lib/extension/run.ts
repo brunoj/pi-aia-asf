@@ -75,7 +75,9 @@ export function cardFor(state: AsfState | null, nextStep?: string, remedy?: stri
   const openDod = (runtime.lastSettleDecision?.missing || []).slice(0, 6);
   const step =
     nextStep ||
-    (state.sourceMutated && !suiteRuns.some((r) => r.exitCode === 0 && (r.at ?? 0) >= (state.lastMutationAt ?? 0))
+    // The observable clock, not the raw one: a change no test can observe does not
+    // make the suite stale, so the card must not tell the agent to re-run it.
+    (state.sourceMutated && !suiteRuns.some((r) => r.exitCode === 0 && (r.at ?? 0) >= (runtime.lastObservableMutationAt || state.lastMutationAt || 0))
       ? "run the tests for what you changed, then the full suite"
       : state.phase === "implementation"
         ? "implement test-first; keep the suite green"
@@ -107,20 +109,15 @@ export function cardFor(state: AsfState | null, nextStep?: string, remedy?: stri
  * auto-opened runs get — validation and evidence, not the plan/approval gates,
  * which stay reserved for runs a human scales to `large`.
  */
-export async function openAutoRun(trigger: string, path: string | null): Promise<AsfState> {
-  const project = projectName();
-  const file = await loadState(project);
-  const now = new Date().toISOString();
-  // A new run gets its own backfill offer. The runtime is per-process, so without this
-  // the "one offer per run" the comment promises would silently be one per session —
-  // and a project opened twice would never hear about its missing register again.
-  // A run is the unit the gates judge, so it is the unit the state resets on. Without
-  // this, a decision cited in the previous run satisfied this one's decision floor.
-  resetRuntimeRun();
-  resetRunScoped();
-  runtime.measureRoot = null;
-  noteMeasureRoot(path ? projectOf(path, runRoot()) ?? null : null);
-  const state: AsfState = {
+/**
+ * The state a brand-new run starts from.
+ *
+ * Split out of `openAutoRun` because the function outgrew the line limit ASF
+ * enforces on everyone else, and because the fields are a list a reader wants to
+ * see in one place rather than interleaved with the side effects of opening a run.
+ */
+function freshRunState(trigger: string, path: string | null, now: string): AsfState {
+  return {
     phase: "implementation",
     scale: "small",
     startedAt: now,
@@ -139,6 +136,22 @@ export async function openAutoRun(trigger: string, path: string | null): Promise
     // honest gap because a previous run had already asked three times.
     steerCounts: {},
   };
+}
+
+export async function openAutoRun(trigger: string, path: string | null): Promise<AsfState> {
+  const project = projectName();
+  const file = await loadState(project);
+  const now = new Date().toISOString();
+  // A new run gets its own backfill offer. The runtime is per-process, so without this
+  // the "one offer per run" the comment promises would silently be one per session —
+  // and a project opened twice would never hear about its missing register again.
+  // A run is the unit the gates judge, so it is the unit the state resets on. Without
+  // this, a decision cited in the previous run satisfied this one's decision floor.
+  resetRuntimeRun();
+  resetRunScoped();
+  runtime.measureRoot = null;
+  noteMeasureRoot(path ? projectOf(path, runRoot()) ?? null : null);
+  const state = freshRunState(trigger, path, now);
   file.current = state;
   // The home is created when a run opens, not when a file is first needed: the
   // `.gitignore` inside it must exist before the first telemetry write, or the
@@ -151,6 +164,11 @@ export async function openAutoRun(trigger: string, path: string | null): Promise
   await saveState(project, file);
   __resetRefusals();
   runtime.lastMutationAt = Date.now();
+  // A run opens because source changed, so the suite must cover at least that much.
+  // Setting the observable clock here is what lets 0 mean "not tracked" rather than
+  // "nothing observable happened": without it the two are indistinguishable and the
+  // gate would have to fall back to the conservative answer every time.
+  runtime.lastObservableMutationAt = Date.now();
   appendEvidence({ kind: "run-open", runId: state.runId, auto: true, trigger, project });
   runtime.pendingCard = { text: cardFor(state), reason: "activation" };
   return state;

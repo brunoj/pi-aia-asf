@@ -18,6 +18,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { scratchDir } from "./scratch.mjs";
 import { execFileSync } from "node:child_process";
 import { projectKey, __clearProjectCache } from "../lib/project.mjs";
 import { homeStateDir } from "../lib/home.mjs";
@@ -190,7 +191,7 @@ export async function run({ events, invokeCommand }) {
       fs.mkdirSync(path.join(crowded, "zsrc"), { recursive: true });
       fs.writeFileSync(path.join(crowded, "zsrc", "real.ts"), "export const a = 1;\n");
       chk("NEGATIVE: skipped build output does not consume the entry budget the source needs", hasSource(crowded));
-      const deepOnly = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "asf-bf-deep-")));
+      const deepOnly = scratchDir("asf-bf-deep-");
       fs.mkdirSync(path.join(deepOnly, "a", "b", "c", "d"), { recursive: true });
       fs.writeFileSync(path.join(deepOnly, "a", "b", "c", "d", "deep.ts"), "export const d = 1;\n");
       chk("the walk depth is a real bound, stated not silently wrong (deep-only reads as no source)", !hasSource(deepOnly), "depth bound not enforced");

@@ -46,6 +46,17 @@ export interface RuntimeState {
    * no mutations, so the two clocks can only disagree about the past.
    */
   lastMutationAt: number;
+  /**
+   * The same clock, but only for mutations a test can observe.
+   *
+   * The suite-freshness gate compares its green run against this one, not against
+   * `lastMutationAt`: a deploy script no test reads cannot make a green suite
+   * stale, and treating it as if it could is what produced 524 full-suite runs in
+   * one session and eight in a single afternoon. Zero means "not known", and the
+   * gate then falls back to `lastMutationAt` — the conservative answer, never a
+   * false green.
+   */
+  lastObservableMutationAt: number;
   passiveHeartbeatWritten: boolean;
   /** Re-anchoring is count-limited per run. */
   reanchorsThisRun: number;
@@ -171,6 +182,7 @@ export const runtime: RuntimeState = {
   blindMutations: 0,
   blindNudged: false,
   lastMutationAt: 0,
+  lastObservableMutationAt: 0,
   passiveHeartbeatWritten: false,
   reanchorsThisRun: 0,
   tracked: createTracked(),

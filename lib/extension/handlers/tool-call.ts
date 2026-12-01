@@ -22,6 +22,7 @@ import { observeDecisions } from "./observe-decisions.ts";
 import { observeCleanRoom, observeSuiteAttempt, observeWebTouch, observeBrowserCall, observeSpecTransition, observeTrackedWork } from "./observe-work.ts";
 import type { Input, Event } from "./observed.ts";
 import { readProjectConfig, sourceExclusions } from "../../gates/config.mjs";
+import { testObservable } from "../../gates/test-observable.mjs";
 import { projectName, runRoot } from "../paths.ts";
 import { loadState, saveState, noteTouch } from "../state.ts";
 import { measureRootSync, openAutoRun, gitDirty, numberConfig, projectOf } from "../run.ts";
@@ -67,6 +68,20 @@ async function noteOutOfScope(project: string, path: string | null): Promise<voi
 }
 
 /** A source mutation either opens a run or feeds the one already open (P1). */
+/**
+ * Advance the clock the SUITE gate compares against, but only for changes a test
+ * can observe.
+ *
+ * A deploy script no test reads cannot invalidate a green suite. Treating it as if
+ * it could is what made one session run the full suite 524 times, and eight times
+ * in a single afternoon. The full clock (`lastMutationAt`) is untouched: the health
+ * and browser gates measure the whole tree and still need every mutation.
+ */
+function noteObservableMutation(file: string | null | undefined, root: string): void {
+  if (!file) return;
+  if (testObservable(file, root).observable) runtime.lastObservableMutationAt = Date.now();
+}
+
 async function observeActivation(toolName: string, input: Input): Promise<void> {
   // The exclusion globs are relative to the project the path belongs to, not to the
   // session workspace: a deploy script in checkout A must not be excluded by
@@ -82,6 +97,7 @@ async function observeActivation(toolName: string, input: Input): Promise<void> 
   // — the irreversibility floor holds in passive mode, so it must not be able to
   // publish on a green that predates the edit.
   runtime.lastMutationAt = Date.now();
+  noteObservableMutation(call.path, root);
   const file = await loadState(project);
   const decision = activationDecision({ call, activeRun: file.current, passiveRunId: file.current?.passiveRunId });
   if (decision.activate) {
@@ -226,7 +242,10 @@ function runBlockers(toolName: string, input: Input, config: Record<string, unkn
       trackedPaths: undefined,
       // The publish floor is the settle floor: the LAST full run, green, and
       // started after the last source change — not "any green this session".
-      lastMutationAt: runtime.lastMutationAt,
+      // "Source change" means a change a test can observe: a deploy script no test
+      // reads cannot make a green suite stale, and treating it as if it could is
+      // what produced 524 full-suite runs in one session.
+      lastMutationAt: runtime.lastObservableMutationAt || runtime.lastMutationAt,
     },
     enabled: blockerSwitches(config),
   });

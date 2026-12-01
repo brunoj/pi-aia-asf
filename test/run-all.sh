@@ -1,22 +1,58 @@
 #!/usr/bin/env bash
 # Runs the full pi-aia-asf test suite against the real extension + skill text.
+#
+# Three things happen before the first suite runs, because each of them used to
+# be discovered AFTER 340 seconds of testing:
+#   - preflight: is there disk, inodes, a clean tree, an npm login? A full /tmp
+#     failed a release twice with "Unknown system error -122", which reads as a
+#     release bug and cost a full suite re-run each time to rule out.
+#   - resume: if the repo is byte-identical to the last green run, the suites that
+#     already passed do not run again. ASF_RESUME=0 forces a full run.
+#   - leak snapshot: a suite that leaves temp dirs behind is a suite failure, not
+#     a surprise a week later.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 
+node "$ROOT/scripts/preflight.mjs" || { echo "suite refused: preflight failed" >&2; exit 1; }
+
 "$HERE/setup.sh" >/dev/null || { echo "setup failed"; exit 1; }
 
+LEAK_SNAP="$(mktemp)"
+node "$HERE/leaks.mjs" snapshot > "$LEAK_SNAP"
+
+SUITES=$(sed '/^$/d' "$HERE/suites.txt")
+HASH=$(node "$HERE/resume.mjs" hash)
+if [ "${ASF_RESUME:-1}" = "0" ]; then
+  RUN="$SUITES"
+else
+  RUN=$(node "$HERE/resume.mjs" plan $SUITES)
+fi
+
 fail=0
-for t in test-gates.mjs test-loop-exits.mjs test-baseline-tool.mjs test-performance-gates.mjs test-perf-gates.mjs test-config-screen.mjs test-delivery-report.mjs test-dod-checks.mjs test-security-mapping.mjs test-timeouts.mjs test-ceiling.mjs test-delegation.mjs test-docs-rule.mjs test-code-health.mjs test-code-health-ext.mjs test-command-contract.mjs test-improvements.mjs test-test-selection.mjs test-browser-touched.mjs test-model-gate.mjs test-model-research.mjs test-packaging.mjs test-skill-budget.mjs test-review-guards.mjs test-docs-integrity.mjs test-parallel-switch.mjs test-operator-surface.mjs test-antipatterns.mjs test-boundary-continuation.mjs test-active-process.mjs test-health-tools.mjs test-health-record.mjs test-declarations.mjs test-decisions.mjs test-backfill.mjs test-decisions-live.mjs test-decisions-cite.mjs test-evidence-kinds.mjs test-measure-root.mjs test-scale-policy.mjs test-run-complete.mjs test-suite-root.mjs test-two-writer.mjs test-trace-gate.mjs test-input-channel.mjs test-install-local.mjs test-shell-text.mjs test-gate-liveness.mjs test-source-scope.mjs test-run-scope.mjs; do
+for t in $RUN; do
   echo "── $t ─────────────────────────────────────────"
   # Bounded per 06b Rule 15. Most are pure file/text assertions; the health
   # suite really spawns eslint/jscpd/madge on a fixture, so it gets more room.
   limit=120
   [ "$t" = "test-health-tools.mjs" ] && limit=300
   [ "$t" = "test-code-health.mjs" ] && limit=300
-  if timeout $limit node "$HERE/harness.mjs" "$ROOT" "$HERE/$t"; then :; else fail=1; fi
+  started=$(date +%s%N)
+  if timeout $limit node "$HERE/harness.mjs" "$ROOT" "$HERE/$t"; then
+    code=0
+  else
+    code=1
+    fail=1
+  fi
+  # The duration is recorded so the parallel runner can start the long suites
+  # first instead of discovering them as a tail with nothing left to overlap.
+  node "$HERE/resume.mjs" record "$t" "$code" "$HASH" $(( ($(date +%s%N) - started) / 1000000 ))
   echo ""
 done
+
+# A leak is a suite failure: it is the same defect that broke the release.
+if ! node "$HERE/leaks.mjs" verify "$LEAK_SNAP"; then fail=1; fi
+rm -f "$LEAK_SNAP"
 
 [ $fail -eq 0 ] && echo "ALL SUITES PASSED" || echo "SUITE FAILURES"
 exit $fail

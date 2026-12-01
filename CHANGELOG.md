@@ -7,6 +7,73 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The gate that made one session run the full suite 524 times
+
+The traces say it plainly. A Betamaxx session ran the full suite **524 times**; on
+2026-12-01 it ran it eight times in five hours — four platform runs at ~25 minutes and
+four root runs at ~6 minutes, about two hours of testing in one afternoon. The run card
+from that afternoon names the cause:
+
+```
+this run has changed: .../auth.js, .../sysadmin-alerts.test.ts,
+                      .../tenancy.js, .deploy-alerts.sh
+```
+
+`.deploy-alerts.sh` is a deploy script. No test reads it. ASF counted it as a source
+mutation, the suite-freshness gate judged the green run stale, and the only exit it
+offered was another full suite.
+
+The rule is now proportional, not a list of file types: **a mutation invalidates the
+green suite only when a test can observe it.** Observability is decided by reference —
+a test file that names the path, the basename, or the directory holding it — which is
+checkable and explainable, and fails closed in every direction that matters: no test
+files at all, a test file, a manifest, a path outside the project, and any file whose
+observability cannot be established all count as observable. The module can only ever
+say "no test references this", never "tests are fine with it".
+
+The full clock is untouched. The health and browser gates measure the whole tree and
+still need every mutation; only the suite gate reads the observable one. When the
+observable clock is absent (a reload, a caller that does not track it) the gate falls
+back to the full clock — the conservative answer, never a false green.
+
+### Preflight, so a broken machine fails in two seconds instead of after 340
+
+`npm run release` failed twice with `Unknown system error -122` on `write` — `EDQUOT`,
+from a full `/tmp`. Each attempt had already run the full suite before reaching a wall
+that had nothing to do with the code. `scripts/preflight.mjs` now checks free bytes,
+free inodes, a clean tree, an npm login and a reachable registry *before* anything runs,
+and reports every problem at once so one retry fixes them all. A check that does not
+apply is not run, and the report says which checks ran rather than implying the rest
+were verified.
+
+### Resume, so a late failure does not re-run a suite that already passed
+
+The suite cache is keyed on a hash of every tracked file plus the node version, stored
+per suite rather than once for the cache. A suite is skipped only when *its own* recorded
+hash matches and its last result was green — a single global hash would let a partial run
+skip the suites it never reached on their stale green, reporting a full run that never
+happened. Any change at all invalidates everything, so the cache can only skip work when
+the code is byte-identical to a run that was already green. A resumed run says how many
+suites it actually ran, and the completion gate still demands a recorded green full run,
+so resume cannot close a run on its own.
+
+### Temp-dir leaks are now a suite failure, not a surprise a week later
+
+`test/scratch.mjs` registers cleanup in one place and wires the signals as well as
+`exit`: the first fix used `process.on("exit")`, which does **not** run when `timeout`
+kills a slow suite with SIGTERM — so the dirs survived exactly the runs long enough to be
+killed. `test/leaks.mjs` snapshots `/tmp` before the suite and fails the run if anything
+is left behind, so the next leak is caught by the run that causes it.
+
+### Parallel runner, longest-first
+
+`test/run-parallel.sh` runs the same `test/suites.txt` across `nproc` jobs, ordered by
+recorded duration (LPT) so the tail is short. Every suite keeps its own process and its
+own `ASF_STATE_ROOT`: running suites in one process was tried and breaks them, because
+they mutate module-level state and expect a fresh extension. The per-suite timeout scales
+with the job count — it exists to catch a hang, not to assert a speed, and under 4-way
+load a suite that takes 39 s alone cannot finish in 120 s.
+
 ## [0.21.28] - 2026-12-01
 
 ### The suite filled `/tmp`, and a full `/tmp` looks like a release bug

@@ -212,6 +212,9 @@ export async function evaluateRun(project: string, state: AsfState, pi?: Extensi
     // suite gate already compared against this; the health and browser gates did not,
     // so measuring and then editing closed the run on a stale verdict.
     lastMutationAt: since,
+    // The suite gate judges freshness against observable mutations only; the health
+    // and browser gates keep the full clock, because they measure the whole tree.
+    lastObservableMutationAt: runtime.lastObservableMutationAt,
   });
 }
 

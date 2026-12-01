@@ -30,6 +30,7 @@ import {
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { scratchDir } from "./scratch.mjs";
 
 const results = [];
 const check = (name, cond, detail = "") => {
@@ -38,7 +39,7 @@ const check = (name, cond, detail = "") => {
 };
 const section = (s) => console.log(`\n=== ${s} ===`);
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "asf-config-"));
+const tmp = scratchDir("asf-config-");
 
 // ─── tier 1: general defaults ──────────────────────────────────────────────
 section("tier 1 — general defaults are researched and sourced");

@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { scratchDir } from "./scratch.mjs";
 
 import {
   extensionDir,
@@ -30,7 +31,7 @@ const chk = (name, cond, detail = "") => {
   else { console.log(`  FAIL  ${name}${detail ? " — " + detail : ""}`); fail++; }
 };
 
-const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "asf-install-")));
+const tmp = () => scratchDir("asf-install-");
 
 /** A published tree and an installed tree that start identical. */
 function pair({ version = "0.18.0", name = "pi-aia-asf" } = {}) {

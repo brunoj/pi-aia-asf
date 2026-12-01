@@ -4,6 +4,7 @@ import { createJiti } from 'jiti';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { scratchDir } from './scratch.mjs';
 
 const extDir = process.argv[2];
 const testFile = process.argv[3];
@@ -18,14 +19,15 @@ const testFile = process.argv[3];
  * one. Set ASF_STATE_ROOT yourself (run-all does not) to debug against real state.
  */
 if (!process.env.ASF_STATE_ROOT) {
-  process.env.ASF_STATE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "asf-harness-state-"));
   // Every suite run creates one of these. Nothing removed them, so a few thousand
   // runs filled /tmp — and a full /tmp makes an unrelated `write` fail with
   // `Unknown system error -122`, which looks like a release bug and costs a whole
   // suite re-run to discover it is not.
-  process.on("exit", () => {
-    try { fs.rmSync(process.env.ASF_STATE_ROOT, { recursive: true, force: true }); } catch {}
-  });
+  //
+  // The first fix registered `process.on("exit")`, which does NOT run when
+  // `timeout` kills a slow suite with SIGTERM — so the dirs survived exactly the
+  // runs long enough to be killed. scratchDir() wires the signals too.
+  process.env.ASF_STATE_ROOT = scratchDir("asf-harness-state-");
 }
 
 // --- Mock ExtensionAPI ---
