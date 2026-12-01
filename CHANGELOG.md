@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.26] - 2026-12-01
+
 ### Eleven parameters that resolved perfectly and changed nothing
 
 `/asf config --check` reported `perf.target`, `perf.cheapBudgetSeconds`,
