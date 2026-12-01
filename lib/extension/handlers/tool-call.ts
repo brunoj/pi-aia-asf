@@ -202,13 +202,13 @@ async function handleBlock({ pi, res, park, config }: Refusal): Promise<{ block:
  * them is a gate — a missed observation shows up as a missing piece of evidence
  * at settle, which is where evidence is checked.
  */
-async function observeCall({ toolName, input, ev, config }: { toolName: string; input: Input; ev: Event; config: Record<string, unknown> }): Promise<void> {
+async function observeCall({ toolName, input, ev, config, pi }: { toolName: string; input: Input; ev: Event; config: Record<string, unknown>; pi?: ExtensionAPI }): Promise<void> {
   observeSuiteAttempt(input, ev);
   observeCleanRoom(input, ev);
   observeWebTouch(input);
   observeBrowserCall(toolName);
   observeSpecTransition(toolName, input);
-  observeTrackedWork(toolName, input, config);
+  observeTrackedWork({ toolName, input, config, channel: channelFor(pi as unknown as Parameters<typeof channelFor>[0]) });
   try {
     observeDecisions(toolName, input, config);
   } catch {
@@ -251,7 +251,7 @@ export function registerToolCallHandler(pi: ExtensionAPI): void {
       // Read once, hand it to whoever needs it: the gate below and the tracked-work
       // matcher both ask, and a second read is a second answer to the same question.
       const config = readProjectConfig(measureRootSync());
-      await observeCall({ toolName, input, ev, config });
+      await observeCall({ toolName, input, ev, config, pi });
 
       const res = runBlockers(toolName, input, config);
       emitVerdicts(res);

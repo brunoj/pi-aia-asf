@@ -492,6 +492,22 @@ check("and the authority state actually moves to demoted",
 check("the report separates \"examined nothing\" from \"confirmed false\"",
   /2 examined nothing/.test(renderAuthority(createAuthority(), { g: { verdicts: 6, fired: 1, confirmedFalse: 0, examinedNothing: 2, blocks: 1 } })));
 
+// The live narration steer and the settle gap are two wordings of one rule. The
+// settle path was fixed to name the park tool and item; this one still said "park it
+// where the reviewer sees it", which is a description the agent has to interpret.
+// Two wordings for one rule is how the vague one survives: the fix landed in the path
+// that was being tested.
+{
+  const [named] = dispositions({ kind: "work-item", tool: "bmx_request_input", item: "BMX-42" });
+  check("the live wait steer names the park tool", /bmx_request_input/.test(named), named);
+  check("and the item it acts on", /BMX-42/.test(named), named);
+  const [generic] = dispositions(null);
+  check("with no channel it stays a description, because there is no tool to name", !/bmx_request_input/.test(generic), generic);
+  const src = fs.readFileSync(new URL("../lib/extension/handlers/observe-work.ts", import.meta.url), "utf-8");
+  check("NEGATIVE: the live steer no longer hardcodes the vague wording", !/Park it where the reviewer sees it/.test(src));
+  check("it uses the shared dispositions", /dispositions\(channel\)/.test(src));
+}
+
 section("authority rendering is honest about a silent gate");
 const rendered = renderAuthority(createAuthority(), {});
 check("no verdicts is reported, not read as clean", /which is reported, not read as clean/.test(rendered), rendered.slice(0, 120));

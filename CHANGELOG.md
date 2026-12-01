@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Two wordings for one rule, and the vague one survived
+
+The settle gate's dangling-work steer was fixed to name the park tool and the item
+(`call bmx_request_input on "BMX-42"`), because "park it where a reviewer sees it" is a
+description the agent has to interpret rather than an action it can take. The live
+narration steer — the one that fires when the agent writes "waiting for the reviewer to
+reply" — still said the vague version. Two wordings for one rule is how the vague one
+survives: the fix landed in the path that was being tested.
+
+`observeTrackedWork` now takes the channel and uses the same `dispositions()`, so both
+paths name the tool and the item when the session has one.
+
 ## [0.21.22] - 2026-12-01
 
 ### The delivery report said the completion gate passed when it had never run

@@ -9,7 +9,8 @@
  */
 import { resolve } from "node:path";
 import { deriveSuiteRun } from "../../gates/suite-runs.mjs";
-import { noteTrackedCall, matchersFromConfig } from "../../gates/tracked.mjs";
+import { noteTrackedCall, matchersFromConfig, dispositions } from "../../gates/tracked.mjs";
+import type { InputChannel } from "../../gates/input-channel.mjs";
 import { projectName } from "../paths.ts";
 import { appendEvidence, queueSteer } from "../evidence.ts";
 import { runtime } from "../runtime.ts";
@@ -125,15 +126,22 @@ export function observeSpecTransition(toolName: string, input: Input): void {
  * about it instead. Claim / resolve / park are read off the tool's name; a
  * narrated wait is read off the text the agent wrote for the reviewer.
  */
-export function observeTrackedWork(toolName: string, input: Input, config: Record<string, unknown>): void {
+export function observeTrackedWork(
+  { toolName, input, config, channel }: { toolName: string; input: Input; config: Record<string, unknown>; channel?: InputChannel | null },
+): void {
   const kind = noteTrackedCall(runtime.tracked, { toolName, input, matchers: matchersFromConfig(config) });
   if (!kind) return;
   appendEvidence({ kind: "tracked", action: kind, tool: toolName, item: String(input.ticket_id || input.ticketId || input.id || "") || null });
   if (kind === "wait") {
+    // The same three dispositions the settle gate offers, with the park NAMED when the
+    // session has a channel for it. This steer used to say "park it where the reviewer
+    // sees it" — a description the agent has to interpret — while the settle gate had
+    // already been fixed to name the tool and the item. Two wordings for one rule is
+    // how the vague one survives: the fix landed in the path that was being tested.
+    const [park, next, keepGoing] = dispositions(channel);
     queueSteer(
       `ASF: you described tracked work as waiting — that is not a disposition ASF recognises, and the run cannot close on it. ` +
-        `Park it where the reviewer sees it (parking is a marker, not a question, so "do not ask me" never forbids it), take the next ` +
-        `action you control, or do the work that makes the wait end in one step and keep going.`,
+        `Either ${park}; or ${next}; or ${keepGoing}.`,
     );
   }
 }
