@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.22] - 2026-12-01
+
 ### The delivery report said the completion gate passed when it had never run
 
 `/asf report` passed `runtime.lastSettleDecision || { missing: [] }`, and the renderer
