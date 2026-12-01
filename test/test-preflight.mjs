@@ -15,6 +15,7 @@ import path from "node:path";
 
 import {
   DEFAULT_NEED,
+  NEED,
   collectFacts,
   evaluatePreflight,
   preflightReport,
@@ -61,7 +62,7 @@ section("2. each check fails on its own, and names the cause");
 const lowDisk = evaluatePreflight(healthy({ freeBytes: 10 * MB }), {});
 chk("a full disk fails the preflight", lowDisk.ok === false);
 chk("the problem is the disk", lowDisk.problems[0].check === "disk", JSON.stringify(lowDisk.problems));
-chk("the detail states both numbers", /10 MB free/.test(lowDisk.problems[0].detail) && /512 MB/.test(lowDisk.problems[0].detail), lowDisk.problems[0].detail);
+chk("the detail states both numbers", /10 MB free/.test(lowDisk.problems[0].detail) && /128 MB/.test(lowDisk.problems[0].detail), lowDisk.problems[0].detail);
 chk("the remedy names the usual cause", /leaked test dirs/.test(lowDisk.problems[0].remedy), lowDisk.problems[0].remedy);
 
 const lowInodes = evaluatePreflight(healthy({ freeInodes: 10 }), {});
@@ -104,8 +105,12 @@ chk("NEGATIVE: an unmeasurable filesystem reports zero, not a pass", missing.fre
 
 section("6. the thresholds are stated, not magic");
 
-chk("the default need is a real number of bytes", DEFAULT_NEED.freeBytes >= 100 * MB, String(DEFAULT_NEED.freeBytes));
+chk("the suite bar is a real number of bytes", DEFAULT_NEED.freeBytes >= 64 * MB, String(DEFAULT_NEED.freeBytes));
+chk("the release bar is higher than the suite bar", NEED.release.freeBytes > NEED.suite.freeBytes, `${NEED.suite.freeBytes} vs ${NEED.release.freeBytes}`);
+chk("the suite bar is low enough not to refuse a healthy machine", NEED.suite.freeBytes <= 256 * MB, String(NEED.suite.freeBytes));
 chk("a caller can raise the bar", evaluatePreflight(healthy({ freeBytes: 600 * MB }), {}, { freeBytes: 1024 * MB }).ok === false);
+chk("a release needs more disk than a suite run", evaluatePreflight(healthy({ freeBytes: 200 * MB }), { release: true }).problems.some((p) => p.check === "disk"));
+chk("NEGATIVE: the same machine passes the suite bar", evaluatePreflight(healthy({ freeBytes: 200 * MB }), {}).ok === true);
 chk("and lower it", evaluatePreflight(healthy({ freeBytes: 600 * MB }), {}, { freeBytes: 100 * MB }).ok === true);
 
 section("7. the CLI is the one the pipeline calls");

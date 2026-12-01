@@ -57,6 +57,15 @@ export interface RuntimeState {
    * false green.
    */
   lastObservableMutationAt: number;
+  /**
+   * Files this run has changed, most recent last.
+   *
+   * The subset gate needs them to answer "does this subset cover the change?" — the
+   * question it could not answer before, which is why it treated every subset as a
+   * shortcut and fired 655 times in one session. Capped: the gate only needs the
+   * recent window, and an unbounded list is a leak in a long session.
+   */
+  touchedFiles: string[];
   passiveHeartbeatWritten: boolean;
   /** Re-anchoring is count-limited per run. */
   reanchorsThisRun: number;
@@ -183,6 +192,7 @@ export const runtime: RuntimeState = {
   blindNudged: false,
   lastMutationAt: 0,
   lastObservableMutationAt: 0,
+  touchedFiles: [],
   passiveHeartbeatWritten: false,
   reanchorsThisRun: 0,
   tracked: createTracked(),

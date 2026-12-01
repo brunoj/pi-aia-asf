@@ -52,3 +52,4 @@ test-run-scope.mjs
 test-preflight.mjs
 test-resume.mjs
 test-observability.mjs
+test-subset-coverage.mjs

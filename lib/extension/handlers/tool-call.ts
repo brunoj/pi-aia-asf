@@ -21,8 +21,8 @@ import { noteTrackedCall, matchersFromConfig } from "../../gates/tracked.mjs";
 import { observeDecisions } from "./observe-decisions.ts";
 import { observeCleanRoom, observeSuiteAttempt, observeWebTouch, observeBrowserCall, observeSpecTransition, observeTrackedWork } from "./observe-work.ts";
 import type { Input, Event } from "./observed.ts";
+import path from "node:path";
 import { readProjectConfig, sourceExclusions } from "../../gates/config.mjs";
-import { testObservable } from "../../gates/test-observable.mjs";
 import { projectName, runRoot } from "../paths.ts";
 import { loadState, saveState, noteTouch } from "../state.ts";
 import { measureRootSync, openAutoRun, gitDirty, numberConfig, projectOf } from "../run.ts";
@@ -30,6 +30,7 @@ import { appendEvidence, queueSteer, reportGateError } from "../evidence.ts";
 import { gateStats, pendingSuiteRuns, pendingCleanRoom, suiteRuns, recordVerdict } from "../gate-state.ts";
 import { authority } from "../gate-state.ts";
 import { runtime, noteMeasureRoot, BLIND_EDIT_NUDGE_AFTER } from "../runtime.ts";
+import { noteObservableMutation } from "../observe-mutation.ts";
 import { checkPromotion, checkDemotion } from "./gate-authority.ts";
 import { routeAsk } from "../../gates/input-channel.mjs";
 import { channelFor } from "../channel.ts";
@@ -68,20 +69,6 @@ async function noteOutOfScope(project: string, path: string | null): Promise<voi
 }
 
 /** A source mutation either opens a run or feeds the one already open (P1). */
-/**
- * Advance the clock the SUITE gate compares against, but only for changes a test
- * can observe.
- *
- * A deploy script no test reads cannot invalidate a green suite. Treating it as if
- * it could is what made one session run the full suite 524 times, and eight times
- * in a single afternoon. The full clock (`lastMutationAt`) is untouched: the health
- * and browser gates measure the whole tree and still need every mutation.
- */
-function noteObservableMutation(file: string | null | undefined, root: string): void {
-  if (!file) return;
-  if (testObservable(file, root).observable) runtime.lastObservableMutationAt = Date.now();
-}
-
 async function observeActivation(toolName: string, input: Input): Promise<void> {
   // The exclusion globs are relative to the project the path belongs to, not to the
   // session workspace: a deploy script in checkout A must not be excluded by
@@ -246,6 +233,10 @@ function runBlockers(toolName: string, input: Input, config: Record<string, unkn
       // reads cannot make a green suite stale, and treating it as if it could is
       // what produced 524 full-suite runs in one session.
       lastMutationAt: runtime.lastObservableMutationAt || runtime.lastMutationAt,
+      // What this run changed, so the subset gate can judge coverage instead of
+      // treating every subset as a shortcut.
+      touched: runtime.touchedFiles,
+      root: measureRootSync(),
     },
     enabled: blockerSwitches(config),
   });

@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The gate that fired 655 times and could not see its own exit
+
+`test-subset-without-impact` steered 655 times in one Betamaxx session — 115 on
+2026-11-25, 105 on 11-26, 93 on 11-27 — and it was still firing daily at the end of the
+session. It could not tell a legitimate one-file run, which is the right thing after a
+one-file edit, from a shortcut, so every subset was treated as one and the only exit it
+offered was the full suite.
+
+Three defects, each hiding the next:
+
+- The gate carried its own copy of the "is this a subset" rule, narrower than the one
+  the ledger uses to record scope. It only recognised `.test`/`.spec` filenames, so
+  `npx vitest run test/foo.mjs` — this repo's own convention — was recorded as a subset
+  and steered as a full run. The rule now lives in one place (`isSubsetCommand`) and both
+  the gate and the recorder call it.
+- Nothing checked whether the subset covered the change. It now does: the run records the
+  files it touched, and a subset that names a test referencing every one of them is the
+  right run, not a shortcut. The steer names the files it does NOT cover, so the exit is
+  something the agent can act on rather than "run everything".
+- The test index only knew `.test`/`.spec` files, so in ASF's own repo it came back
+  empty — which made every file "observable" and quietly disabled the proportionality
+  rule this release is about. It now recognises both conventions.
+
+A directory mention is not a file mention: `import "../lib/gates/x.mjs"` names a file
+inside `lib/gates`, not the directory, and treating it as the directory made every file
+in it look covered — the permissive direction, the one that skips a suite that does not
+cover the change. An unreadable selected test vouches for nothing.
+
+The preflight bar was also wrong: 512 MB of free disk refused a suite run on a healthy
+machine with 511 MB free, and a suite run needs a few megabytes. Suite and release now
+have their own bars, measured rather than guessed.
+
 ### The gate that made one session run the full suite 524 times
 
 The traces say it plainly. A Betamaxx session ran the full suite **524 times**; on
