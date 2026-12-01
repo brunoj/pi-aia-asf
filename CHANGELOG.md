@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.27] - 2026-12-01
+
 ### The suite filled `/tmp`, and a full `/tmp` looks like a release bug
 
 `npm run release` failed twice with `Unknown system error -122` on `write`. That is
@@ -18,12 +20,6 @@ cleaned up only in `finish()` — so a throw above it left a 330 MB install tree
 None of those is a release bug, but each one reads as one, and the cost is a full suite
 re-run to discover it is not. All three now register cleanup on `process.exit`, which
 runs on every path including a throw.
-
-## [0.21.27] - 2026-12-01
-
-### Added
-
-- (describe changes for 0.21.27)
 
 ## [0.21.26] - 2026-12-01
 
