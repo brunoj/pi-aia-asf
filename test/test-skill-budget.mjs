@@ -138,5 +138,5 @@ export async function run({ extDir, loadTs, events }) {
   fs.rmSync(ptrTmp, { recursive: true, force: true });
 
   const inspect = fs.readFileSync(path.join(extDir, "lib", "extension", "commands", "inspect.ts"), "utf8");
-  chk("the /asf rules command calls it", /checkPointers\(pkgDir\)/.test(inspect));
+  chk("the /asf rules command calls it", /checkPointers\(join\(pkgDir, "skills", "aia-asf"\)\)/.test(inspect));
 }

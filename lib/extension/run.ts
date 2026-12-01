@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { runRoot, projectName } from "./paths.ts";
 import { fileURLToPath } from "node:url";
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { isProjectRoot } from "../project.mjs";
 import { ensureHome } from "../home.mjs";
 import { cpus, loadavg } from "node:os";
@@ -184,11 +184,19 @@ export async function openAutoRun(trigger: string, path: string | null): Promise
  * with no decisions. So a candidate that is merely the directory we asked about is
  * rejected, and so is one that does not contain the file.
  */
-/** Where this extension is installed — the declaration file ships beside it. */
-
+/**
+ * Where this extension is installed — the PACKAGE root, not the module's directory.
+ *
+ * `obligations.d/aia-asf.json` and `skills/` ship at the package root, beside
+ * `index.ts`. Returning `lib/extension` (this file's own directory) made `/asf rules`
+ * look for `lib/extension/obligations.d/aia-asf.json`, which does not exist — so every
+ * installed copy answered "the declaration file is missing — ASF without declared
+ * obligations has no enforcement surface" and the command never worked outside the
+ * repo. The test suite passed because it hands the repo root in directly.
+ */
 export function extensionDir(): string {
   try {
-    return dirname(fileURLToPath(import.meta.url));
+    return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
   } catch {
     return process.cwd();
   }

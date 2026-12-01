@@ -90,6 +90,27 @@ export async function run() {
   // row exists so the count above cannot silently shrink to nothing over time.
   check(`inspected ${names} declared export name(s) across ${files.length} module(s)`, names > 40);
 
+
+  console.log("── the extension resolves its OWN package root ──────────────");
+  // `extensionDir()` returned `lib/extension` — this module's own directory — while
+  // `obligations.d/` and `skills/` ship at the package root. So every installed copy
+  // answered "/asf rules: the declaration file is missing — ASF without declared
+  // obligations has no enforcement surface", and the command never worked outside the
+  // repo. The suite passed because it hands the repo root in directly.
+  const runSrc = readFileSync(join(REPO, "lib", "extension", "run.ts"), "utf-8");
+  check("NEGATIVE: extensionDir does not return the module's own directory",
+    !/return dirname\(fileURLToPath\(import\.meta\.url\)\);/.test(runSrc));
+  check("it walks up to the package root", /resolve\(dirname\(fileURLToPath\(import\.meta\.url\)\), "\.\.", "\.\."\)/.test(runSrc));
+
+  // The two roots are different directories and passing one for both throws ENOENT.
+  check("the declaration file lives at the package root", existsSync(join(REPO, "obligations.d", "aia-asf.json")));
+  check("the skill lives under skills/aia-asf", existsSync(join(REPO, "skills", "aia-asf", "references")));
+  check("NEGATIVE: there is no obligations.d under lib/extension", !existsSync(join(REPO, "lib", "extension", "obligations.d")));
+
+  const inspectSrc = readFileSync(join(REPO, "lib", "extension", "commands", "inspect.ts"), "utf-8");
+  check("cmdRules loads declarations from the package root", /loadDeclarations\(pkgDir\)/.test(inspectSrc));
+  check("and the pointer check from the skill directory", /checkPointers\(join\(pkgDir, "skills", "aia-asf"\)\)/.test(inspectSrc));
+
   const failed = results.filter((r) => !r.cond).length;
   console.log(`\n${results.length - failed} passed, ${failed} failed`);
   return failed === 0;

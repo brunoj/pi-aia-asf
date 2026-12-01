@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### `/asf rules` never worked in an installed copy
+
+`extensionDir()` returned `dirname(fileURLToPath(import.meta.url))` — the module's own
+directory, `lib/extension`. But `obligations.d/aia-asf.json` and `skills/` ship at the
+package root, beside `index.ts`. So every installed copy answered:
+
+    ASF declaration has problems:
+    - …/lib/extension/obligations.d/aia-asf.json: the declaration file is missing —
+      ASF without declared obligations has no enforcement surface
+
+The command that answers "what enforces anything around browser testing?" answered
+"nothing is declared" in every copy outside the repo. The suite passed because it hands
+the repo root in directly, which is the shape of a test that verifies the fixture rather
+than the product.
+
+`extensionDir()` now returns the package root, and `cmdRules` passes the skill directory
+(`<pkg>/skills/aia-asf`) to the pointer check — the two roots are different directories,
+and passing one for both threw `ENOENT` on `references`.
+
 ## [0.21.24] - 2026-12-01
 
 ### A pointer to a renamed heading made a rule optional

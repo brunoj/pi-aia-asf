@@ -71,7 +71,11 @@ export function cmdRules(args: string[]): string {
   const drift = assertSignalsExist(pkgDir, obligations);
   // A pointer to a heading that was renamed is how a rule becomes optional while
   // still looking complete. The check existed and only a test called it.
-  const pointers = checkPointers(pkgDir);
+  //
+  // It reads the SKILL directory, not the package root: `obligations.d/` ships at the
+  // package root and `references/` ships under `skills/aia-asf/`, and passing one root
+  // for both made the check throw ENOENT on `references`.
+  const pointers = checkPointers(join(pkgDir, "skills", "aia-asf"));
   const text = renderRules(obligations, { area, cls });
   const notes = [
     drift.length ? `Declaration/test drift:\n- ${drift.join("\n- ")}` : "",
