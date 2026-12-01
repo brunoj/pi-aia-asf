@@ -44,4 +44,36 @@ export async function run({ extDir }) {
   chk("SKILL.md states the default is OFF", /Parallel threads \(config switch, default OFF\)/.test(skill));
   chk("06d routes the decision through the estimator", deleg.includes("lib/parallel-estimate.mjs"));
   chk("06d states the default", /`parallel\.enabled` is off by default/.test(deleg));
+
+  console.log("=== 5. the documented command actually produces a verdict ===");
+  // `06d` told the agent to run `node lib/parallel-estimate.mjs` and the module had no
+  // entry point: the command printed nothing and exited 0. Silence where a verdict
+  // should be is worse than no command — it looks like it ran.
+  const pe = await import(path.join(extDir, "lib", "parallel-decide.mjs"));
+  chk("the module exports a verdict function", typeof pe.parallelVerdict === "function");
+
+  const table = (rows) =>
+    "## Work packages & dependencies\n\n| # | Package | Files it owns | Interfaces needed | Interfaces provided | Depends on | Est. min |\n|---|---|---|---|---|---|---|\n" + rows;
+  const three = table("| P1 | a | lib/a.mjs | — | — | — | 40 |\n| P2 | b | lib/b.mjs | — | — | — | 40 |\n| P3 | c | lib/c.mjs | — | — | — | 40 |\n");
+  const par = pe.parallelVerdict({ planText: three });
+  chk("three independent 40-minute packages are parallel", par.verdict === "parallel", JSON.stringify(par.reasons));
+  chk("and the verdict carries the numbers, not just the word", par.serial === 120 && par.speedup === 3);
+
+  const one = table("| P1 | a | lib/a.mjs | — | — | — | 40 |\n");
+  chk("one package is serial", pe.parallelVerdict({ planText: one }).verdict === "serial");
+
+  const short = table("| P1 | a | lib/a.mjs | — | — | — | 5 |\n| P2 | b | lib/b.mjs | — | — | — | 5 |\n| P3 | c | lib/c.mjs | — | — | — | 5 |\n");
+  chk("a short job is serial even with three packages", pe.parallelVerdict({ planText: short }).verdict === "serial");
+
+  const noTable = pe.parallelVerdict({ planText: "# Plan\n\nJust prose.\n" });
+  chk("NEGATIVE: a plan with no table is a serial verdict with a reason, not an error",
+    noTable.verdict === "serial" && noTable.reasons[0].length > 10, noTable.reasons.join("; "));
+
+  // The section regex used `$` in multiline mode, which matches before EVERY newline,
+  // so the section was one blank line and every plan looked empty.
+  chk("NEGATIVE: the section is read to its real end, not to the first newline",
+    pe.parallelVerdict({ planText: three }).packages === 3, String(pe.parallelVerdict({ planText: three }).packages));
+
+  chk("the doc names a path that exists from a project root", /pi-aia-asf\/lib\/parallel-decide\.mjs/.test(deleg));
+  chk("NEGATIVE: the doc no longer says a bare relative path", !/node lib\/parallel-(estimate|decide)\.mjs/.test(deleg));
 }

@@ -9,9 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.21.20] - 2026-11-30
 
-### Added
+### The independent reviewer gate was a rule in markdown
 
-- (describe changes for 0.21.20)
+`lib/review.mjs` (175 lines) decides whether a review actually happened: a citation
+that does not resolve is not a weaker citation, it is no finding. Nothing invoked it.
+The skill told the agent to treat an unresolvable citation as `not run`, and the code
+that decides that was reachable from no path — so the rule was only in markdown, which
+is exactly the failure the module's own doc comment argues against.
+
+The `review` DoD item now reads the report the skill says to write (`.asf/review.md`),
+parses its findings and runs `verifyCitations` against the project. Small work is
+`not applicable` (the gate is large-work only); large work with no report is
+`not observed`; a report whose citations do not resolve is `not observed` with the
+rejected count. `lib/review.mjs` is now reachable from the extension entry point.
+
+### A documented command that printed nothing
+
+`06d-delegation.md` told the agent to run `node lib/parallel-estimate.mjs` to decide
+serial-or-parallel from numbers rather than enthusiasm. The module had no entry point,
+so the command printed nothing and exited 0 — silence where a verdict should be, which
+is worse than no command because it looks like it ran. It also named a path relative to
+the ASF package, so from a project root it would have failed to resolve at all.
+
+`lib/parallel-decide.mjs` reads the work-package table out of `.asf/PLAN.md` (or
+`PLAN.md`) and prints the verdict, the serial cost, the critical path, the speed-up and
+the reasons. A plan with no table is a serial verdict with the reason, not an error. The
+doc now names the installed package path. (Split from `parallel-estimate.mjs`, which is
+a pure function over packages and had outgrown the file limit.)
+
+Reading the table exposed a second bug: the section regex used `$` in multiline mode,
+which matches before *every* newline, so the section was one blank line and every plan
+looked empty — the estimator would have said "serial, no work packages declared" for
+every plan that had them.
+
+### Smaller fixes
 
 ## [0.21.19] - 2026-11-30
 
@@ -74,20 +105,6 @@ design — they are the method's validity rules, not knobs.
 vocabularies for one checklist — which is how an item disappears from both. There is
 now one list of eighteen items, and `/asf verify` renders the computed state instead of
 empty boxes.
-
-### The independent reviewer gate was a rule in markdown
-
-`lib/review.mjs` (175 lines) decides whether a review actually happened: a citation
-that does not resolve is not a weaker citation, it is no finding. Nothing invoked it.
-The skill told the agent to treat an unresolvable citation as `not run`, and the code
-that decides that was reachable from no path — so the rule was only in markdown, which
-is exactly the failure the module's own doc comment argues against.
-
-The `review` DoD item now reads the report the skill says to write (`.asf/review.md`),
-parses its findings and runs `verifyCitations` against the project. Small work is
-`not applicable` (the gate is large-work only); large work with no report is
-`not observed`; a report whose citations do not resolve is `not observed` with the
-rejected count. `lib/review.mjs` is now reachable from the extension entry point.
 
 ### Smaller fixes
 

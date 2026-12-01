@@ -159,12 +159,16 @@ of a single-agent run, and coding parallelises worse than research). Before fann
 decompose the work in the plan's work-package table (`05-plan.md`) and run the estimator:
 
 ```bash
-node lib/parallel-estimate.mjs   # or import { estimateParallelism } from 'lib/parallel-estimate.mjs'
+# from the project root; the module lives in the ASF package (where this skill is installed)
+node "$(dirname "$(readlink -f "$(which pi)")")/../node_modules/pi-aia-asf/lib/parallel-decide.mjs"
+# or, if you know the install path:
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/lib/parallel-decide.mjs
 ```
 
-It returns `verdict: "parallel" | "serial"`, the serial cost, the critical path, the
-speed-up the concurrency cap actually yields, the conflicts, and **the reasons either
-way**. Parallel requires all three of: no file conflict, no unowned shared interface, at
+It reads the work-package table from `.asf/PLAN.md` (or `PLAN.md`) and returns
+`verdict: "parallel" | "serial"`, the serial cost, the critical path, the speed-up the
+concurrency cap actually yields, the conflicts, and **the reasons either way**. A plan
+with no table is a serial verdict with the reason, not an error. Parallel requires all three of: no file conflict, no unowned shared interface, at
 least 3 fully independent packages, and a speed-up of at least 1.3×. Otherwise it says
 serial and tells you why — and a refusal is recorded in the plan rather than silently
 omitted, so "we didn't parallelise" is a decision someone can read.
@@ -176,7 +180,7 @@ must declare what it provides and what it needs; an interface neither owns is a 
 ### The join is one lane, and the suite runs after the rebase
 
 ```bash
-node -e "import('./lib/parallel-estimate.mjs').then(m=>console.log(m.planJoin({branches:['bmx/a','bmx/b']})))"
+node -e "import('$HOME/.pi/agent/npm/node_modules/pi-aia-asf/lib/parallel-estimate.mjs').then(m=>console.log(m.planJoin({branches:['bmx/a','bmx/b']})))"
 ```
 
 Per branch, in order, **one at a time**: rebase onto the updated main → run the **full**
