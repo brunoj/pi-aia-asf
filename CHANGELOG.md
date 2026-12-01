@@ -9,9 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.21.21] - 2026-12-01
 
-### Added
+### A documented command that printed nothing
 
-- (describe changes for 0.21.21)
+`06d-delegation.md` told the agent to run `node lib/parallel-estimate.mjs` to decide
+serial-or-parallel from numbers rather than enthusiasm. The module had no entry point,
+so the command printed nothing and exited 0 — silence where a verdict should be, which
+is worse than no command because it looks like it ran. It also named a path relative to
+the ASF package, so from a project root it would not have resolved at all.
+
+`lib/parallel-decide.mjs` reads the work-package table out of `.asf/PLAN.md` (or
+`PLAN.md`) and prints the verdict, the serial cost, the critical path, the speed-up and
+the reasons. A plan with no table is a serial verdict with the reason, not an error. The
+doc now names the installed package path. (Split from `parallel-estimate.mjs`, which is
+a pure function over packages and had outgrown the file limit.)
+
+Reading the table exposed a second bug: the section regex used `$` in multiline mode,
+which matches before *every* newline, so the section was one blank line and every plan
+looked empty — the estimator would have said "serial, no work packages declared" for
+every plan that had them.
 
 ## [0.21.20] - 2026-11-30
 
