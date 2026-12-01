@@ -112,4 +112,31 @@ export async function run({ extDir, loadTs, events }) {
   await fire("session_start", {}, { getModel: () => ({ contextWindow: 200_000 }) });
   const quiet = await fire("turn_end", { entries: [], toolResults: [{}] }, {});
   chk("a session on a large window gets no budget notice", !(quiet?.entries || []).some((e) => /token window/.test(String(e.content ?? ""))));
+
+  console.log("=== 7. the pointer check is reachable from the extension ===");
+  // `verifyRulesPreserved` was reachable only from this suite, so nothing in the
+  // extension ever noticed a pointer to a heading that had been renamed — which is
+  // how a rule becomes optional while still looking complete.
+  const { checkPointers } = await import(path.join(extDir, "lib", "skill-budget.mjs"));
+  chk("the pointer check is exported", typeof checkPointers === "function");
+  chk("the shipped skill has no broken pointers", checkPointers(skillDir).length === 0, checkPointers(skillDir).join("; "));
+
+  const ptrTmp = fs.mkdtempSync(path.join(os.tmpdir(), "asf-pointers-"));
+  fs.mkdirSync(path.join(ptrTmp, "references"), { recursive: true });
+  fs.writeFileSync(path.join(ptrTmp, "SKILL.md"), "# skill\n");
+  fs.writeFileSync(path.join(ptrTmp, "references", "a.md"), "# A\n\nSee `b.md` §`Real Heading`.\n");
+  fs.writeFileSync(path.join(ptrTmp, "references", "b.md"), "# B\n\n## Real Heading\n");
+  chk("a pointer to a real heading is clean", checkPointers(ptrTmp).length === 0, checkPointers(ptrTmp).join("; "));
+
+  fs.writeFileSync(path.join(ptrTmp, "references", "b.md"), "# B\n\n## Renamed Heading\n");
+  const broken = checkPointers(ptrTmp);
+  chk("NEGATIVE: a pointer to a renamed heading is reported", broken.length === 1, broken.join("; "));
+  chk("and it names both files", /a\.md/.test(broken[0]) && /b\.md/.test(broken[0]), broken[0]);
+
+  fs.writeFileSync(path.join(ptrTmp, "references", "a.md"), "# A\n\nSee `ghost.md` §`Anything`.\n");
+  chk("NEGATIVE: a pointer to a missing file is reported", checkPointers(ptrTmp).some((p) => /does not exist/.test(p)));
+  fs.rmSync(ptrTmp, { recursive: true, force: true });
+
+  const inspect = fs.readFileSync(path.join(extDir, "lib", "extension", "commands", "inspect.ts"), "utf8");
+  chk("the /asf rules command calls it", /checkPointers\(pkgDir\)/.test(inspect));
 }

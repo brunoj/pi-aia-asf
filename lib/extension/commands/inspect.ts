@@ -17,6 +17,7 @@ import { renderAuthority } from "../../gates/authority.mjs";
 import { renderCompletionGate } from "../../gates/settle.mjs";
 import { cli as configCli, screenModel, assertParametersAreConsumed, readProjectConfig } from "../../gates/config.mjs";
 import { loadDeclarations, renderRules, assertSignalsExist } from "../../gates/declarations.mjs";
+import { checkPointers } from "../../skill-budget.mjs";
 import { renderDeliveryReport, renderChecklist } from "../../gates/report.mjs";
 import { PARAMS } from "../../gates/defaults.mjs";
 
@@ -68,8 +69,15 @@ export function cmdRules(args: string[]): string {
   const cls = ["H", "M", "S"].includes((filter || "").toUpperCase()) ? filter.toUpperCase() : undefined;
   const area = cls ? undefined : filter;
   const drift = assertSignalsExist(pkgDir, obligations);
+  // A pointer to a heading that was renamed is how a rule becomes optional while
+  // still looking complete. The check existed and only a test called it.
+  const pointers = checkPointers(pkgDir);
   const text = renderRules(obligations, { area, cls });
-  return text + (drift.length ? `\n\nDeclaration/test drift:\n- ${drift.join("\n- ")}` : "");
+  const notes = [
+    drift.length ? `Declaration/test drift:\n- ${drift.join("\n- ")}` : "",
+    pointers.length ? `Broken pointers in the normative content:\n- ${pointers.join("\n- ")}` : "",
+  ].filter(Boolean);
+  return text + (notes.length ? `\n\n${notes.join("\n\n")}` : "");
 }
 
 /**

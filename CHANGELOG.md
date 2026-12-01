@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A pointer to a renamed heading made a rule optional
+
+`verifyRulesPreserved` in `lib/skill-budget.mjs` checks that a split lost nothing: every
+rule heading, every `P##` marker, and every `file.md §heading` pointer still lands. Only
+a test called it. A pointer to a heading that was renamed is how a rule becomes optional
+while still looking complete, and nothing in the extension noticed.
+
+`checkPointers(skillDir)` is the half that needs no baseline — it is meaningful at any
+moment — and `/asf rules` now runs it alongside the declaration/test drift check.
+
 ## [0.21.23] - 2026-12-01
 
 ### Two wordings for one rule, and the vague one survived
