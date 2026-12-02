@@ -8,6 +8,7 @@
  * for a passive run.
  */
 import fs from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
@@ -66,7 +67,7 @@ export async function run({ events, loadTs, invokeCommand }) {
   };
 
   const PREV = process.cwd();
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "asf-contract-")));
+  const root = scratchDir("asf-contract-");
   execFileSync("git", ["init", "-q"], { cwd: root });
   fs.mkdirSync(path.join(root, "src"), { recursive: true });
   process.chdir(root);

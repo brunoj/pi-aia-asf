@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Instructions that survive a compaction, and a check that is not a reading assignment
+
+0.22.0 pointed at the standards. This release answers the next question: why
+instructions that *were* in context stopped being followed. Across the same ten
+sessions there were 1,588 compactions and 18 library reads within 200 entries of
+one: the contract was read once and then erased by the mechanism that keeps the
+session alive. And the obligations ASF declares for the loop guard were loaded
+zero times.
+
+- **Declared obligations are actually loaded.** pi-vigilant reads
+  `~/.pi/agent/obligations.d/`; npm installs ASF somewhere else, so all 17
+  declarations were inert. ASF now installs its declaration file there at
+  session start — idempotently, recorded as evidence when it changes.
+- **The contract comes back after a compaction.** Six rules and the phase's
+  mandatory reads, once per compaction, ~700 bytes, guidance not a stop, and
+  never in a passive run. The compaction ordinal is in the text, so the steer
+  dedupe cannot swallow it exactly when it is needed.
+- **Steers are sparse by construction.** One steer per domain per run,
+  consequence-ordered, capped at six. The baseline standards travel in the
+  contract instead of riding along on every first edit.
+- **A steer carries three questions, not just a path.** Each routed standard now
+  has a "Questions this answers" block; the steer renders those questions,
+  parsed from the file — never paraphrased in code.
+- **The standards are declared obligations.** `standard-06h-security`,
+  `-06j-data-model`, `-06f-stability`, `-06k-performance`, `-06g-test-design`
+  and `-07-release` are path-scoped, class S, recurring: the guard opens a spec
+  asking for the artifact ("the change states the trust boundary"), not for a
+  read. A test now checks the declaration against the references in both
+  directions, which the file's header had claimed and nothing checked.
+- **ASF's declaration validator compiles scan patterns as JavaScript.** It
+  accepted `(?i)`, which the guard rejects — dropping the whole obligation.
+- **Library use is measured.** `scripts/library-audit.mjs` replays session
+  traces; the run card shows `standards: X read · Y unread`.
+- `test-code-health-ext` used bare `mkdtempSync` and leaked its fixtures when a
+  loaded machine killed it at the 120 s limit; it now uses `scratchDir` and has
+  the same 300 s budget as its sibling.
+
 ## [0.22.0] - 2026-12-02
 
 ### The library of standards is pointed at, not just listed

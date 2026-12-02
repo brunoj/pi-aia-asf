@@ -5,7 +5,9 @@
     "",
     "This file records ENFORCEMENT, never meaning. What each rule actually",
     "requires lives in skills/aia-asf/references/*.md and is the human artefact;",
-    "a test asserts the two agree in both directions (P44). If a sentence here",
+    "test/test-standard-obligations.mjs asserts the standard-* entries agree with",
+    "the references in both directions (P44): every routed standard is declared,",
+    "and every declaration names a reference section that exists. If a sentence here",
     "starts carrying the substance of a rule, it is in the wrong file.",
     "",
     "Triggers use the guard's general vocabulary only (always, area:, path-glob:,",
@@ -16,7 +18,8 @@
     "",
     "class is the honest label: H cannot be declared done without satisfying it,",
     "M produces a verdict only if the check is run, S is an expectation and must",
-    "never block."
+    "never block.",
+    "The standard-* obligations are the library's enforcement half: the reference is the meaning, the declaration is the check. They are class S because the guard does not execute signal.pattern \u2014 the verdict is the agent's evidence, and the trace names where the rule lives so the two cannot drift apart silently."
   ],
   "obligations": [
     {
@@ -36,7 +39,7 @@
       },
       "trace": {
         "outcome": "a write of a secret-shaped value to a tracked path is refused, with the environment-variable exit named",
-        "codePath": "tool_call → evaluateBlockers → blockSecretWrite",
+        "codePath": "tool_call \u2192 evaluateBlockers \u2192 blockSecretWrite",
         "testFile": "test/test-gates.mjs",
         "assertion": "secret-in-tracked-file"
       }
@@ -58,7 +61,7 @@
       },
       "trace": {
         "outcome": "a subset invocation without a stated impact area is refused and the agent is told to run the full suite or state the area",
-        "codePath": "tool_call → evaluateBlockers → blockTestSubset",
+        "codePath": "tool_call \u2192 evaluateBlockers \u2192 blockTestSubset",
         "testFile": "test/test-gates.mjs",
         "assertion": "test-subset-without-impact"
       }
@@ -80,7 +83,7 @@
       },
       "trace": {
         "outcome": "git push / publish is refused until a full-suite run exiting 0 is recorded this session",
-        "codePath": "tool_call → evaluateBlockers → blockPushWithoutGreen",
+        "codePath": "tool_call \u2192 evaluateBlockers \u2192 blockPushWithoutGreen",
         "testFile": "test/test-gates.mjs",
         "assertion": "push-without-recorded-green"
       }
@@ -102,7 +105,7 @@
       },
       "trace": {
         "outcome": "reset --hard / clean -f / force push are refused until the work is committed or stashed",
-        "codePath": "tool_call → evaluateBlockers → blockDestructiveGitDirty",
+        "codePath": "tool_call \u2192 evaluateBlockers \u2192 blockDestructiveGitDirty",
         "testFile": "test/test-gates.mjs",
         "assertion": "destructive-git-dirty-tree"
       }
@@ -124,14 +127,14 @@
       },
       "trace": {
         "outcome": "the delivery report shows the health verdict and its scanned count; scanned: 0 is never read as a pass",
-        "codePath": "agent_before_settle → sessionFacts → ledger health-run",
+        "codePath": "agent_before_settle \u2192 sessionFacts \u2192 ledger health-run",
         "testFile": "test/test-gates.mjs",
         "assertion": "health-run"
       }
     },
     {
       "id": "full-suite-actually-ran",
-      "requirement": "The full test suite actually ran this session for non-small work — recorded, not claimed",
+      "requirement": "The full test suite actually ran this session for non-small work \u2014 recorded, not claimed",
       "area": "testing",
       "priority": "must",
       "trigger": [
@@ -146,7 +149,7 @@
       },
       "trace": {
         "outcome": "settlement is refused until a full-suite run exiting 0 is observed in the ledger",
-        "codePath": "tool_call → deriveSuiteRun → ledger → agent_before_settle",
+        "codePath": "tool_call \u2192 deriveSuiteRun \u2192 ledger \u2192 agent_before_settle",
         "testFile": "test/test-gates.mjs",
         "assertion": "suite-run"
       }
@@ -173,7 +176,7 @@
       },
       "trace": {
         "outcome": "the delivery report lists each touched surface with its browser assertion, or an n/a carrying a reason",
-        "codePath": "tool_call(write/edit) → path trigger → agent_before_settle → sessionFacts",
+        "codePath": "tool_call(write/edit) \u2192 path trigger \u2192 agent_before_settle \u2192 sessionFacts",
         "testFile": "test/test-gates.mjs",
         "assertion": "browser-verify"
       }
@@ -195,14 +198,14 @@
       },
       "trace": {
         "outcome": "a bare number such as p95 < 2s is reported as an incomplete claim rather than accepted as a spec",
-        "codePath": "capture_spec → measurementContract → report",
+        "codePath": "capture_spec \u2192 measurementContract \u2192 report",
         "testFile": "test/test-performance-gates.mjs",
         "assertion": "measurement-contract"
       }
     },
     {
       "id": "escalation-needs-evidence",
-      "requirement": "A performance escalation (asf-perf-accept) carries a measurement at a declared load, the scenario it was measured against, the named structural alternative and its cost, and is signed by a human — never by the agent implementing the work",
+      "requirement": "A performance escalation (asf-perf-accept) carries a measurement at a declared load, the scenario it was measured against, the named structural alternative and its cost, and is signed by a human \u2014 never by the agent implementing the work",
       "area": "performance",
       "priority": "must",
       "trigger": [
@@ -217,7 +220,7 @@
       },
       "trace": {
         "outcome": "an escalation without measurement or human signature is reported as not closed",
-        "codePath": "report → escalation validation",
+        "codePath": "report \u2192 escalation validation",
         "testFile": "test/test-performance-gates.mjs",
         "assertion": "escalation-evidence"
       }
@@ -239,7 +242,7 @@
       },
       "trace": {
         "outcome": "an unsigned or expired acceptance is reported as an open finding rather than a closed one",
-        "codePath": "report → security acceptance validation",
+        "codePath": "report \u2192 security acceptance validation",
         "testFile": "test/test-delivery-report.mjs",
         "assertion": "security gate"
       }
@@ -261,7 +264,7 @@
       },
       "trace": {
         "outcome": "the DoD line 'every applicable ASVS chapter checked' becomes falsifiable, and 4.0/5.0 drift fails a test",
-        "codePath": "test → parse 06h table → compare against pinned ASVS 5.0 chapter list",
+        "codePath": "test \u2192 parse 06h table \u2192 compare against pinned ASVS 5.0 chapter list",
         "testFile": "test/test-security-mapping.mjs",
         "assertion": "asvs-5.0-chapter"
       }
@@ -284,7 +287,7 @@
       },
       "trace": {
         "outcome": "one abuse-case load run satisfies both the security clause and the performance scenario, and the evidence is shared rather than duplicated",
-        "codePath": "06k abuse case → report → security DoD line",
+        "codePath": "06k abuse case \u2192 report \u2192 security DoD line",
         "testFile": "test/test-security-mapping.mjs",
         "assertion": "asvs-performance-requirements"
       }
@@ -307,7 +310,7 @@
       },
       "trace": {
         "outcome": "a gate that silently stops checking anything fails the suite instead of reporting green",
-        "codePath": "test/gate-harness.mjs → checkGate + assertCoverage",
+        "codePath": "test/gate-harness.mjs \u2192 checkGate + assertCoverage",
         "testFile": "test/test-gates.mjs",
         "assertion": "coverage"
       }
@@ -329,7 +332,7 @@
       },
       "trace": {
         "outcome": "no unused knobs accumulate in the configuration surface",
-        "codePath": "/asf config → PARAMS → validateParam",
+        "codePath": "/asf config \u2192 PARAMS \u2192 validateParam",
         "testFile": "test/test-config-screen.mjs",
         "assertion": "parameter-consumed"
       }
@@ -351,7 +354,7 @@
       },
       "trace": {
         "outcome": "a derived-value-stored-as-if-source decision is caught before implementation rather than after release",
-        "codePath": "06j model gate → asf-model comment → test-model-gate",
+        "codePath": "06j model gate \u2192 asf-model comment \u2192 test-model-gate",
         "testFile": "test/test-model-gate.mjs",
         "assertion": "asf-model"
       }
@@ -369,13 +372,13 @@
       "signal": {
         "kind": "test",
         "file": "test/test-docs-rule.mjs",
-        "assertion": "Rule 9 — Documents are code"
+        "assertion": "Rule 9 \u2014 Documents are code"
       },
       "trace": {
         "outcome": "the delivery report states which documents moved with the code",
-        "codePath": "Phase 6 docs rule → delivery report",
+        "codePath": "Phase 6 docs rule \u2192 delivery report",
         "testFile": "test/test-docs-rule.mjs",
-        "assertion": "Rule 9 — Documents are code"
+        "assertion": "Rule 9 \u2014 Documents are code"
       }
     },
     {
@@ -395,9 +398,148 @@
       },
       "trace": {
         "outcome": "the reviewer sees which items were verified and which remain self-attested",
-        "codePath": "06-implementation DoD → delivery report rendering",
+        "codePath": "06-implementation DoD \u2192 delivery report rendering",
         "testFile": "test/test-delivery-report.mjs",
         "assertion": "Delivery report"
+      }
+    },
+    {
+      "id": "standard-06h-security",
+      "requirement": "A change to authentication, session, token or permission handling states the untrusted input, the trust boundary and the abuse case in the change itself",
+      "area": "security",
+      "priority": "must",
+      "class": "S",
+      "recurring": true,
+      "trigger": [
+        "path-glob:**/auth/**",
+        "path-glob:**/*auth*",
+        "path-glob:**/*session*",
+        "path-glob:**/*token*",
+        "path-glob:**/*login*",
+        "path-glob:**/*permission*"
+      ],
+      "signal": {
+        "kind": "scan",
+        "pattern": "[Uu]ntrusted|[Tt]rust boundary|[Aa]buse case|[Tt]hreat"
+      },
+      "trace": {
+        "outcome": "a reviewer reads the threat model in the diff instead of inferring it",
+        "codePath": "skills/aia-asf/references/06h-security.md#1. Threat model as code"
+      }
+    },
+    {
+      "id": "standard-06j-data-model",
+      "requirement": "A change that writes to a store declares, per relationship, what owns the row and what happens on delete",
+      "area": "data",
+      "priority": "must",
+      "class": "S",
+      "recurring": true,
+      "trigger": [
+        "path-glob:**/migrations/**",
+        "path-glob:**/*model*",
+        "path-glob:**/*schema*",
+        "path-glob:**/*.sql"
+      ],
+      "signal": {
+        "kind": "scan",
+        "pattern": "[Oo]wner|[Oo]wned by|[Oo]n delete|[Cc]ascade|[Ss]urvival"
+      },
+      "trace": {
+        "outcome": "the ownership declaration sits next to the constraint, so a cascade is a decision rather than a default",
+        "codePath": "skills/aia-asf/references/06j-data-model.md#2. The ownership declaration (the required artifact)"
+      }
+    },
+    {
+      "id": "standard-06f-stability",
+      "requirement": "Every external call in the change has an explicit timeout and a bounded retry",
+      "area": "stability",
+      "priority": "must",
+      "class": "S",
+      "recurring": true,
+      "trigger": [
+        "path-glob:**/*client*",
+        "path-glob:**/*http*",
+        "path-glob:**/*worker*",
+        "path-glob:**/*queue*",
+        "path-glob:**/*daemon*"
+      ],
+      "signal": {
+        "kind": "scan",
+        "pattern": "[Tt]imeout|[Rr]etry|[Bb]ackoff"
+      },
+      "trace": {
+        "outcome": "a dependency that hangs is bounded by the code, not by the operator noticing",
+        "codePath": "skills/aia-asf/references/06f-stability.md#1. Stability patterns"
+      }
+    },
+    {
+      "id": "standard-06k-performance",
+      "requirement": "A numeric performance claim in the change states its measurement contract: percentile, load, sample count and environment",
+      "area": "performance",
+      "priority": "must",
+      "class": "S",
+      "recurring": true,
+      "trigger": [
+        "path-glob:**/*cache*",
+        "path-glob:**/*bench*",
+        "path-glob:**/*perf*"
+      ],
+      "signal": {
+        "kind": "scan",
+        "pattern": "[Pp]95|[Pp]99|[Pp]ercentile|[Tt]hroughput|[Ss]amples|[Mm]easurement contract"
+      },
+      "trace": {
+        "outcome": "a bare number is reported as an incomplete claim rather than accepted as a spec",
+        "codePath": "skills/aia-asf/references/06k-performance.md#2. The measurement contract (Rule 21) \u2014 normative"
+      }
+    },
+    {
+      "id": "standard-06g-test-design",
+      "requirement": "A new or changed test states the risk it derives from and covers the non-trigger case",
+      "area": "testing",
+      "priority": "must",
+      "class": "S",
+      "recurring": true,
+      "trigger": [
+        "path-glob:**/*.test.*",
+        "path-glob:**/*.spec.*",
+        "path-glob:**/test/**",
+        "path-glob:**/tests/**",
+        "path-glob:test/**",
+        "path-glob:tests/**",
+        "path-glob:*.test.*"
+      ],
+      "signal": {
+        "kind": "scan",
+        "pattern": "[Nn]egative|[Nn]on-trigger|[Dd]oes not|[Rr]ejects"
+      },
+      "trace": {
+        "outcome": "a test that only proves the happy path is visible as a gap, not as coverage",
+        "codePath": "skills/aia-asf/references/06g-test-design.md#1. Risk-based test derivation"
+      }
+    },
+    {
+      "id": "standard-07-release",
+      "requirement": "A release change states what the release policy authorizes and verifies the shipped artifact from the registry",
+      "area": "deployment",
+      "priority": "must",
+      "class": "S",
+      "recurring": true,
+      "trigger": [
+        "path-glob:**/.github/workflows/**",
+        "path-glob:.github/workflows/**",
+        "path-glob:**/release*",
+        "path-glob:**/deploy*",
+        "path-glob:**/CHANGELOG.md",
+        "path-glob:CHANGELOG.md"
+      ],
+      "signal": {
+        "kind": "scan",
+        "pattern": "[Rr]egistry|[Vv]erify-published|[Rr]elease policy|[Nn]pm view"
+      },
+      "trace": {
+        "outcome": "a release is verified from the artifact a user installs, not from the source that built it",
+        "codePath": "skills/aia-asf/references/07-release.md#Release policy (user-configurable)"
       }
     }
   ]

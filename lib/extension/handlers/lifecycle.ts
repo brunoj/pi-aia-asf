@@ -118,19 +118,7 @@ export function registerLifecycleHandlers(pi: ExtensionAPI): void {
   pi.on("session_compact", async () => {
     // The standards read before the compaction are no longer in context.
     forgetStandardsInContext();
-    // And neither is the contract. 1,588 compactions in the corpus, 18 library
-    // reads near one: the instructions were read once and then erased. This puts
-    // the floor back, once, short enough to read.
-    try {
-      const file = await loadState(projectName());
-      const cur = file.current;
-      const passive = cur?.passiveRunId && cur.passiveRunId === cur.runId;
-      if (cur && cur.phase !== "none" && !passive) {
-        queueSteer(contractSteer({ phase: cur.phase, compaction: compactionCount(), referencesDir: referencesDir() }));
-      }
-    } catch {
-      /* guidance never breaks a compaction */
-    }
+    await restateContract();
     await rearmCard("session_compact");
   });
 
@@ -145,6 +133,24 @@ export function registerLifecycleHandlers(pi: ExtensionAPI): void {
   });
 
   pi.on("before_agent_start", async () => injectCard());
+}
+
+/**
+ * After a compaction the contract is gone from context too. 1,588 compactions in
+ * the corpus, 18 library reads near one: the instructions were read once and then
+ * erased. This puts the floor back, once, short enough to read — never in a
+ * passive run, never when no phase is open.
+ */
+async function restateContract(): Promise<void> {
+  try {
+    const file = await loadState(projectName());
+    const cur = file.current;
+    const passive = cur?.passiveRunId && cur.passiveRunId === cur.runId;
+    if (!cur || cur.phase === "none" || passive) return;
+    queueSteer(contractSteer({ phase: cur.phase, compaction: compactionCount(), referencesDir: referencesDir() }));
+  } catch {
+    /* guidance never breaks a compaction */
+  }
 }
 
 /**

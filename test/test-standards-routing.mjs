@@ -12,6 +12,7 @@
  * None of it depends on any work tracker: it observes read/edit/write and nothing else.
  */
 import fs from "node:fs";
+import { scratchDir } from "./scratch.mjs";
 import path from "node:path";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
@@ -90,14 +91,14 @@ chk("the steer carries the security questions", /untrusted input/.test(authSteer
 chk("and still names the full standard to open", /06h-security\.md/.test(authSteer));
 chk("it carries at most three questions per standard", (authSteer.match(/· /g) || []).length <= 3, String((authSteer.match(/· /g) || []).length));
 // A reference with no questions block falls back to the path — never to invented text.
-const bare = fs.mkdtempSync(path.join(os.tmpdir(), "asf-bare-ref-"));
+const bare = scratchDir("asf-bare-ref-");
 fs.writeFileSync(path.join(bare, "06h-security.md"), "# 06h\n\nNo questions here.\n");
 const bareSteer = standardsSteer({ file: "/p/src/auth/login.ts", due: [{ ref: "06h-security", why: "x" }], referencesDir: bare });
 chk("a reference without questions still names its path", /06h-security\.md/.test(bareSteer));
 chk("and invents no questions", !/· /.test(bareSteer), bareSteer);
 fs.rmSync(bare, { recursive: true, force: true });
 // Five questions in the file, three in the steer: the cap is real, not incidental.
-const five = fs.mkdtempSync(path.join(os.tmpdir(), "asf-five-ref-"));
+const five = scratchDir("asf-five-ref-");
 fs.writeFileSync(path.join(five, "06h-security.md"), "# 06h\n\n## Questions this answers\n\n- q1\n- q2\n- q3\n- q4\n- q5\n\n## Next\n");
 chk("a reference with five questions yields three", questionsFor("06h-security", five).length === 3, String(questionsFor("06h-security", five).length));
 chk("and they are the first three", questionsFor("06h-security", five).join(",") === "q1,q2,q3");
@@ -135,7 +136,7 @@ export async function run({ events, loadTs }) {
   const obs = await loadTs("lib/extension/observe-standards.ts");
 
   const PREV = process.cwd();
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "asf-std-")));
+  const root = scratchDir("asf-std-");
   execFileSync("git", ["init", "-q"], { cwd: root });
   fs.mkdirSync(path.join(root, "src/auth"), { recursive: true });
   fs.mkdirSync(path.join(root, "db/migrations"), { recursive: true });

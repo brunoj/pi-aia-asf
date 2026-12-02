@@ -13,9 +13,11 @@ const chk = (name, cond, detail = "") => {
 };
 
 import { homeStateDir } from "../lib/home.mjs";
+import { scratchDir } from "./scratch.mjs";
 
 function makeProject(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asf-ch-ext-"));
+  // scratchDir, not mkdtempSync: a suite killed by its timeout under load still cleans up.
+  const dir = scratchDir("asf-ch-ext-");
   for (const [rel, content] of Object.entries(files)) {
     const abs = path.join(dir, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });

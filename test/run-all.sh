@@ -56,6 +56,7 @@ for t in $RUN; do
   limit=120
   [ "$t" = "test-health-tools.mjs" ] && limit=300
   [ "$t" = "test-code-health.mjs" ] && limit=300
+  [ "$t" = "test-code-health-ext.mjs" ] && limit=300
   started=$(date +%s%N)
   if timeout $limit node "$HERE/harness.mjs" "$ROOT" "$HERE/$t"; then
     code=0

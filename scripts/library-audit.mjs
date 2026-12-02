@@ -52,6 +52,66 @@ export function domainOf(p) {
   return DOMAINS.find((d) => d.edit.test(rel)) || null;
 }
 
+const bump = (obj, k) => { obj[k] = (obj[k] || 0) + 1; };
+
+function onRead(s, inContext, args) {
+  const p = String(args.path || args.file_path || "");
+  const ref = refOf(p);
+  if (ref) { bump(s.libReads, ref); inContext.add(ref); }
+  else if (DECISIONS_DIR.test(p)) { s.registerReads++; inContext.add("decisions"); }
+}
+
+function onBash(s, inContext, args) {
+  const cmd = String(args.command || "");
+  if (!/\b(cat|sed|head|tail|less|bat)\b/.test(cmd)) return;
+  for (const m of cmd.matchAll(/skills\/aia-asf\/(?:references\/|agents\/)?([\w.-]+)\.md/g)) {
+    s.bashLibReads++;
+    bump(s.libReads, m[1]);
+    inContext.add(m[1]);
+  }
+}
+
+function onDecisions(s, inContext, args) {
+  const a = String(args.action || "?");
+  bump(s.decisionsCalls, a);
+  if (a === "list" || a === "match" || a === "get") inContext.add("decisions");
+}
+
+function onEdit(s, inContext, args) {
+  const d = domainOf(String(args.path || args.file_path || ""));
+  if (!d) return;
+  s.sourceEdits++;
+  bump(s.domainEdits, d.id);
+  const cur = s.editsWithStandardInContext[d.id] || { yes: 0, no: 0 };
+  if (inContext.has(d.ref)) cur.yes++; else cur.no++;
+  s.editsWithStandardInContext[d.id] = cur;
+}
+
+const ON_TOOL = { read: onRead, bash: onBash, asf_decisions: onDecisions, edit: onEdit, write: onEdit };
+
+/** The tool calls in one session entry, in either message shape. */
+function toolCallsOf(e) {
+  const content = (e.message || e).content;
+  if (!Array.isArray(content)) return [];
+  return content.filter((part) => part.type === "toolCall" || part.type === "tool_use");
+}
+
+/** Fold one parsed session entry into the counts. */
+function foldEntry(s, inContext, e) {
+  if (e.timestamp) { s.first = s.first || e.timestamp; s.last = e.timestamp; }
+  if (e.type === "compaction") { s.compactions++; inContext.clear(); return; }
+  for (const part of toolCallsOf(e)) {
+    s.toolCalls++;
+    const handler = ON_TOOL[part.name || part.toolName];
+    if (handler) handler(s, inContext, part.arguments || part.input || {});
+  }
+}
+
+function parseLine(line) {
+  if (!line.trim()) return null;
+  try { return JSON.parse(line); } catch { return null; }
+}
+
 /** Stream one session file and return its counts. */
 export async function auditSession(file) {
   const s = {
@@ -62,47 +122,8 @@ export async function auditSession(file) {
   const inContext = new Set(); // standards read since the last compaction
   const rl = readline.createInterface({ input: fs.createReadStream(file), crlfDelay: Infinity });
   for await (const line of rl) {
-    if (!line.trim()) continue;
-    let e;
-    try { e = JSON.parse(line); } catch { continue; }
-    if (e.timestamp) { if (!s.first) s.first = e.timestamp; s.last = e.timestamp; }
-    if (e.type === "compaction") { s.compactions++; inContext.clear(); continue; }
-    const content = (e.message || e).content;
-    if (!Array.isArray(content)) continue;
-    for (const part of content) {
-      if (part.type !== "toolCall" && part.type !== "tool_use") continue;
-      s.toolCalls++;
-      const name = part.name || part.toolName;
-      const args = part.arguments || part.input || {};
-      if (name === "read") {
-        const p = String(args.path || args.file_path || "");
-        const ref = refOf(p);
-        if (ref) { s.libReads[ref] = (s.libReads[ref] || 0) + 1; inContext.add(ref); }
-        else if (DECISIONS_DIR.test(p)) { s.registerReads++; inContext.add("decisions"); }
-      } else if (name === "bash") {
-        const cmd = String(args.command || "");
-        if (!/\b(cat|sed|head|tail|less|bat)\b/.test(cmd)) continue;
-        for (const m of cmd.matchAll(/skills\/aia-asf\/(?:references\/|agents\/)?([\w.-]+)\.md/g)) {
-          const ref = m[1];
-          s.bashLibReads++;
-          s.libReads[ref] = (s.libReads[ref] || 0) + 1;
-          inContext.add(ref);
-        }
-      } else if (name === "asf_decisions") {
-        const a = String(args.action || "?");
-        s.decisionsCalls[a] = (s.decisionsCalls[a] || 0) + 1;
-        if (a === "list" || a === "match" || a === "get") inContext.add("decisions");
-      } else if (name === "edit" || name === "write") {
-        const p = String(args.path || args.file_path || "");
-        const d = domainOf(p);
-        if (!d) continue;
-        s.sourceEdits++;
-        s.domainEdits[d.id] = (s.domainEdits[d.id] || 0) + 1;
-        const cur = s.editsWithStandardInContext[d.id] || { yes: 0, no: 0 };
-        inContext.has(d.ref) ? cur.yes++ : cur.no++;
-        s.editsWithStandardInContext[d.id] = cur;
-      }
-    }
+    const e = parseLine(line);
+    if (e) foldEntry(s, inContext, e);
   }
   return s;
 }
