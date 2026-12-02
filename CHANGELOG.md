@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Why every suite keeps its own process
 
+### The typecheck is a gate, so it belongs in the suite
+
+A full suite went green while `npm run check` failed with two type errors, and the
+failure surfaced only when the release script ran it — after the suite had already been
+paid for twice. The typecheck now runs as a suite: the parallel runner overlaps its ~19 s,
+and the resume cache skips it when nothing changed.
+
+
 Each suite pays ~3.9 s of fixed overhead — node start, jiti, the extension load — and
 fifty suites is ~195 s of a ~340 s run spent loading the same extension fifty times. So
 `test/reentrancy.mjs` asks the obvious question: can they share one process?

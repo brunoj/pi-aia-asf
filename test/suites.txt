@@ -54,3 +54,4 @@ test-test-selection.mjs
 test-timeouts.mjs
 test-trace-gate.mjs
 test-two-writer.mjs
+test-typecheck.mjs

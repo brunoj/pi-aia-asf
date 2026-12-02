@@ -33,6 +33,13 @@ export function decideSettlement(
      * verdict, a browser verification) is about code that has since changed.
      */
     lastMutationAt?: number;
+    /**
+     * When this run last changed something a test can observe. The suite gate judges
+     * freshness against this clock; the health and browser gates keep `lastMutationAt`,
+     * because they measure the whole tree. Absent means "not tracked", and the suite
+     * gate falls back to the full clock rather than treating it as "no change".
+     */
+    lastObservableMutationAt?: number;
     sourceMutated?: boolean;
     testRunRecorded?: boolean;
     untracedMet?: string[];
