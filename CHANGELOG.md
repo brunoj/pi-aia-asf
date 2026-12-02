@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-02
+
 ### The library of standards is pointed at, not just listed
 
 Ten Betamaxx and Conversense sessions — ~203,000 tool calls, ~13,600 source edits —
