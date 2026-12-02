@@ -19,6 +19,7 @@ import {
   evaluateBlockers,
   blockSecretWrite,
   blockTestSubset,
+  blockCompoundTestExit,
   blockPushWithoutGreen,
   blockDestructiveGitDirty,
 } from "../lib/gates/blockers.mjs";
@@ -84,6 +85,24 @@ const GATES = [
       { command: "ASF_IMPACT=authentication npm test -- --grep auth" },
       { command: "git status" },
       { command: "echo 'npm test is not a command here'" },
+    ],
+  },
+  {
+    name: "test-exit-from-trailing-step",
+    rule: "test-exit-is-the-suite-exit",
+    class: "H",
+    run: (input, ctx) => blockCompoundTestExit(input, ctx),
+    fire: [
+      { command: "bash test/run-all.sh | grep -c FAIL" },
+      { command: "npx vitest run | tail -5" },
+      { command: "npm test; echo done" },
+    ],
+    nearMiss: [
+      { command: "bash test/run-all.sh" },
+      { command: "npm test" },
+      { command: "ls | grep x" },
+      // The heredoc body is data: the shell runs python3, not the suite.
+      { command: "python3 - <<'PY'\nx = \"npm test | grep FAIL\"\nPY" },
     ],
   },
   {

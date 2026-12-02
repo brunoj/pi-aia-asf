@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### The gate that fired 655 times and could not see its own exit
 
+### A piped suite is not a green suite
+
+`./test/run-all.sh | grep -c FAIL` exits with grep's status, not the suite's — and grep
+exits 0 exactly when the suite printed FAIL. A red suite recorded as green is the worst
+direction a gate can be wrong in, because the publish floor then accepts it. The run now
+records where its exit code came from, and `greenFullRun` refuses a status that belongs
+to a later step. A steer says so at the moment the command is typed, when it can still be
+fixed, and names an exit that works: `bash test/run-all.sh; status=$?; echo "$status"`.
+
+
 `test-subset-without-impact` steered 655 times in one Betamaxx session — 115 on
 2026-11-25, 105 on 11-26, 93 on 11-27 — and it was still firing daily at the end of the
 session. It could not tell a legitimate one-file run, which is the right thing after a

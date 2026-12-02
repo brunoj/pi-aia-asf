@@ -17,9 +17,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 import { selectedTests, coversChange } from "../lib/gates/subset-coverage.mjs";
-import { isSubsetCommand } from "../lib/gates/suite-runs.mjs";
+import { isSubsetCommand, trailingStep, deriveSuiteRun, greenFullRun } from "../lib/gates/suite-runs.mjs";
 import { mentionsDir, isTestFile, testIndex, __clearTestIndex } from "../lib/gates/test-observable.mjs";
-import { blockTestSubset } from "../lib/gates/blockers.mjs";
+import { blockTestSubset, blockCompoundTestExit } from "../lib/gates/blockers.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 let pass = 0, fail = 0;
@@ -130,6 +130,31 @@ const a = gate("npx vitest run test/l0/auth.test.ts", [path.join(root, "modules"
 const b = gate("npx vitest run test/l0/tenancy.test.ts", [path.join(root, "modules", "auth", "auth.js")]);
 chk("two different subsets produce two different reasons", a.reason !== b.reason);
 chk("each names its own command", a.reason.includes("auth.test.ts") && b.reason.includes("tenancy.test.ts"));
+
+section("8. the exit code belongs to a later step");
+
+chk("a suite on its own owns its status", trailingStep("bash test/run-all.sh") === null);
+chk("a pipe hands the status to the tail", trailingStep("bash test/run-all.sh | grep -c FAIL")?.tail === "grep -c FAIL");
+chk("a semicolon chain hands it to the last step", trailingStep("bash test/run-all.sh; echo done")?.operator === ";");
+chk("an && chain hands it to the last step", trailingStep("bash test/run-all.sh && echo ok")?.operator === "&&");
+chk("NEGATIVE: a heredoc body is data", trailingStep("python3 - <<'PY'\nx = \"bash test/run-all.sh | grep -c FAIL\"\nPY") === null);
+
+const piped = deriveSuiteRun("bash test/run-all.sh | grep -c FAIL", { exitCode: 0 });
+chk("the run records where its exit came from", piped.exitFromTrailing?.tail === "grep -c FAIL", JSON.stringify(piped.exitFromTrailing));
+const clean = deriveSuiteRun("bash test/run-all.sh", { exitCode: 0 });
+chk("a clean run records no trailing step", clean.exitFromTrailing === null);
+
+// The dangerous direction: grep exits 0 exactly when the suite printed FAIL.
+chk("a piped exit 0 is NOT a green", greenFullRun([{ ...piped, at: 30 }], 20).ok === false);
+chk("and the reason names the tail", /grep -c FAIL/.test(greenFullRun([{ ...piped, at: 30 }], 20).why), greenFullRun([{ ...piped, at: 30 }], 20).why);
+chk("NEGATIVE: a clean exit 0 IS a green", greenFullRun([{ ...clean, at: 30 }], 20).ok === true);
+
+const gPiped = blockCompoundTestExit({ command: "bash test/run-all.sh | grep -c FAIL" }, {});
+chk("the gate steers on a piped suite", gPiped.fired === true);
+chk("the steer explains the inversion", /exits 0 exactly when the suite printed FAIL/.test(gPiped.reason || ""), (gPiped.reason || "").slice(0, 120));
+chk("the steer names a working exit", /status=\$\?/.test(gPiped.reason || ""));
+chk("NEGATIVE: a clean suite run does not steer", blockCompoundTestExit({ command: "bash test/run-all.sh" }, {}).fired === false);
+chk("NEGATIVE: a non-test command does not steer", blockCompoundTestExit({ command: "ls | grep x" }, {}).fired === false);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
