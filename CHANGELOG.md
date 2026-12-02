@@ -7,11 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The library of standards is pointed at, not just listed
+
+Ten Betamaxx and Conversense sessions — ~203,000 tool calls, ~13,600 source edits —
+read ASF's 18 reference standards 27 times in total. `06h-security`, `06j-data-model`,
+`06f-stability`, `06k-performance`, `06g-test-design` and `07-release` were never read,
+while the agent made 283 security edits, 111 data-model edits, 474 stability edits and
+4,499 test edits. Not one of those edits had its governing standard in context.
+
+The routing table in `SKILL.md` ("read 06h when touching untrusted input") did not
+reach the work: it is read once, if at all, and lost at the next compaction. What did
+work was the run card naming the decisions in force — `asf_decisions get` went from 0
+to 40 calls, most of them right after a card. A pointer at the moment of the work is
+what gets followed, so the standards now get the same treatment.
+
+- **Standards routing** (`lib/gates/standards.mjs`): the file being changed is matched
+  against the standard that governs it — auth and secrets to `06h-security`, store
+  writes to `06j-data-model`, external calls to `06f-stability`, queries and caches to
+  `06k-performance`, tests to `06g-test-design`, release and CI to `07-release` — plus
+  the baseline every change is held to (`06b`, `06c`, `06i`). The steer names the
+  absolute path of each standard still unread, once per standard per run, and again
+  after a compaction, because the text is gone with it. Guidance, never a stop.
+- **A passive run is never steered, including guidance already queued for it**:
+  `/asf passive` now drops the steers waiting for that run. A steer queued by the edit
+  that opened the run used to arrive after the command and read as the switch failing.
+- **The shipped CHANGELOG entry is no longer the release script's placeholder.** The
+  0.21.30 section below is written out; the rule that checks it now has something to
+  check.
+
 ## [0.21.30] - 2026-12-02
 
-### Added
+### A gate that cannot tell text from an action
 
-- (describe changes for 0.21.30)
+The installed command-position gate fired on commands whose heredoc or `node -e`
+argument merely *mentioned* `git push`, and escalated to a park at stage 7. It matched
+words anywhere in the text; a shell matches command position.
+
+- `commandSegments()` splits a command on `&&`, `||`, `;`, `|`, `&` and newline, and
+  `PUSH_CMD` / `DESTRUCTIVE_GIT` are anchored to the start of a segment, so `sudo`,
+  `env` and `time` wrappers still match and a quoted mention does not.
+- `release.sh` runs `node scripts/preflight.mjs --release` before publishing, so a
+  machine without the space for a release says so instead of failing halfway.
 
 ## [0.21.29] - 2026-12-02
 

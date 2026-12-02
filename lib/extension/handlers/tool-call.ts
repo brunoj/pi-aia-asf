@@ -31,6 +31,7 @@ import { gateStats, pendingSuiteRuns, pendingCleanRoom, suiteRuns, recordVerdict
 import { authority } from "../gate-state.ts";
 import { runtime, noteMeasureRoot, BLIND_EDIT_NUDGE_AFTER } from "../runtime.ts";
 import { noteObservableMutation } from "../observe-mutation.ts";
+import { noteStandardRead, noteStandardsForChange } from "../observe-standards.ts";
 import { checkPromotion, checkDemotion } from "./gate-authority.ts";
 import { routeAsk } from "../../gates/input-channel.mjs";
 import { channelFor } from "../channel.ts";
@@ -68,6 +69,16 @@ async function noteOutOfScope(project: string, path: string | null): Promise<voi
   await saveState(project, open);
 }
 
+/**
+ * Point at the governing standard at the moment of the change — the routing that a
+ * table in SKILL.md never achieved (the traces: 0 of ~5,400 domain edits had their
+ * standard in context). A passive run is never steered: the floor still holds, the
+ * guidance does not. Fenced inside the observer, so it never breaks the call.
+ */
+function noteStandardFor(path: string | null, root: string, reason?: string): void {
+  if (reason !== "passive") noteStandardsForChange(path, root);
+}
+
 /** A source mutation either opens a run or feeds the one already open (P1). */
 async function observeActivation(toolName: string, input: Input): Promise<void> {
   // The exclusion globs are relative to the project the path belongs to, not to the
@@ -87,6 +98,7 @@ async function observeActivation(toolName: string, input: Input): Promise<void> 
   noteObservableMutation(call.path, root);
   const file = await loadState(project);
   const decision = activationDecision({ call, activeRun: file.current, passiveRunId: file.current?.passiveRunId });
+  noteStandardFor(call.path, root, decision.reason);
   if (decision.activate) {
     await openAutoRun(`${toolName}${call.via && call.via !== "tool" ? `:${call.via}` : ""}`, call.path);
   } else if (file.current && file.current.phase !== "none") {
@@ -211,6 +223,7 @@ async function observeCall({ toolName, input, ev, config, pi }: { toolName: stri
   observeWebTouch(input);
   observeBrowserCall(toolName);
   observeSpecTransition(toolName, input);
+  noteStandardRead(toolName, input);
   observeTrackedWork({ toolName, input, config, channel: channelFor(pi as unknown as Parameters<typeof channelFor>[0]) });
   try {
     observeDecisions(toolName, input, config);

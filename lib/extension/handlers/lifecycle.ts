@@ -19,6 +19,7 @@ import { loadState } from "../state.ts";
 import { cardFor } from "../run.ts";
 import { appendEvidence, queueSteer } from "../evidence.ts";
 import { checkBudget } from "../../skill-budget.mjs";
+import { forgetStandardsInContext } from "../observe-standards.ts";
 import { ASF_ROOT } from "../../code-health/tools.mjs";
 import { join } from "node:path";
 import { pendingSteers, deliveredSteers, MAX_REANCHORS_PER_RUN } from "../gate-state.ts";
@@ -113,6 +114,8 @@ export function registerLifecycleHandlers(pi: ExtensionAPI): void {
   });
 
   pi.on("session_compact", async () => {
+    // The standards read before the compaction are no longer in context.
+    forgetStandardsInContext();
     await rearmCard("session_compact");
   });
 

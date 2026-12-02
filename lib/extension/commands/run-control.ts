@@ -6,6 +6,7 @@
 import { projectName } from "../paths.ts";
 import { loadState, saveState } from "../state.ts";
 import { appendEvidence } from "../evidence.ts";
+import { pendingSteers } from "../gate-state.ts";
 import { newRunId } from "../run.ts";
 import { dependencySummary } from "../deps.ts";
 import { setPhase } from "./session.ts";
@@ -21,6 +22,11 @@ export async function cmdPassive(): Promise<string> {
   file.current.runId = file.current.passiveRunId;
   file.current.updatedAt = new Date().toISOString();
   await saveState(project, file);
+  // Guidance already queued for this run is silenced with it: "a passive run is never
+  // steered" is about what the agent receives, not only about what is queued after the
+  // command. A steer queued by the edit that opened the run would otherwise arrive
+  // after `/asf passive` and read as the switch not working.
+  pendingSteers.length = 0;
   appendEvidence({ kind: "passive", runId: file.current.runId, by: "command" });
   return "ASF: this run is passive — the irreversibility gates still hold, steers and the completion floor are off until the run ends. The next run is enforced again.";
 }

@@ -66,6 +66,14 @@ export interface RuntimeState {
    * recent window, and an unbounded list is a leak in a long session.
    */
   touchedFiles: string[];
+  /**
+   * Which ASF standards the agent has in context — read since the last compaction —
+   * and which it has already been pointed at this run. The traces show the library
+   * was almost never read; a pointer at the moment of the change is what gets
+   * followed, and these two sets keep that pointer to once per standard.
+   */
+  standardsConsulted: Set<string>;
+  standardsOffered: Set<string>;
   passiveHeartbeatWritten: boolean;
   /** Re-anchoring is count-limited per run. */
   reanchorsThisRun: number;
@@ -146,6 +154,7 @@ export function resetRuntimeRun(): void {
   runtime.blindNudged = false;
   runtime.steerFires = {};
   runtime.reanchorsThisRun = 0;
+  runtime.standardsOffered = new Set();
 }
 
 /**
@@ -193,6 +202,8 @@ export const runtime: RuntimeState = {
   lastMutationAt: 0,
   lastObservableMutationAt: 0,
   touchedFiles: [],
+  standardsConsulted: new Set(),
+  standardsOffered: new Set(),
   passiveHeartbeatWritten: false,
   reanchorsThisRun: 0,
   tracked: createTracked(),

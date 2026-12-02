@@ -48,6 +48,7 @@ test-shell-text.mjs
 test-skill-budget.mjs
 test-source-scope.mjs
 test-subset-coverage.mjs
+test-standards-routing.mjs
 test-suite-root.mjs
 test-suite-select.mjs
 test-test-selection.mjs
