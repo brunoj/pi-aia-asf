@@ -14,7 +14,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 
 import { changedFiles, selectSuites, selectionReport } from "../lib/gates/suite-select.mjs";
 import { scratchDir } from "./scratch.mjs";
@@ -96,11 +96,15 @@ chk("and it forces the full suite (no suite references it)", selectSuites(untrac
 
 section("5. the CLI answers in a form a shell can act on");
 
-const cli = execFileSync("node", [path.join(path.dirname(new URL(import.meta.url).pathname), "select.mjs"), "--json"], {
+// spawnSync, not execFileSync: the answer depends on the repo's working tree, and a
+// clean tree legitimately answers FULL. A test that only passes on a dirty tree is a
+// test that fails in CI.
+const cli = spawnSync("node", [path.join(path.dirname(new URL(import.meta.url).pathname), "select.mjs"), "--json"], {
   cwd: "/home/brunoj/pi-aia-asf",
   encoding: "utf8",
 });
-const parsed = JSON.parse(cli);
+chk("the CLI exits 0 whatever the answer", cli.status === 0, `status ${cli.status}`);
+const parsed = JSON.parse(cli.stdout);
 chk("--json is machine-readable", typeof parsed.full === "boolean" && Array.isArray(parsed.selected));
 chk("the CLI selects from the real suite list", parsed.full === true || parsed.selected.length > 0, `${parsed.selected.length} selected`);
 

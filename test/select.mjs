@@ -6,9 +6,9 @@
  *   node test/select.mjs --explain  the sentence, then the list
  *   node test/select.mjs --json     the raw result, for the runner
  *
- * `run-all.sh --targeted` uses this. Exit code is 0 when narrowing is safe and 2 when
- * the answer is "everything" — so a caller that only reads the exit code still gets
- * the safe answer.
+ * `run-all.sh --targeted` uses this. The exit code is always 0: the answer is in the
+ * output ("FULL" or a list), and a non-zero exit would abort any shell caller running
+ * under `set -e` — including the runner, which is the one caller that matters.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -34,4 +34,4 @@ if (args.includes("--json")) {
   for (const suite of result.selected) console.log(suite);
 }
 
-process.exit(result.full ? 2 : 0);
+process.exit(0);
