@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.29] - 2026-12-02
+
 ### The gate that fired 655 times and could not see its own exit
 
 ### A piped suite is not a green suite
