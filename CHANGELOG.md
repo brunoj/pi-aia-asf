@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-02
+
 ### Instructions that survive a compaction, and a check that is not a reading assignment
 
 0.22.0 pointed at the standards. This release answers the next question: why
