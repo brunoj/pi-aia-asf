@@ -13,6 +13,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Which suites does this change actually affect?
 
+### Why every suite keeps its own process
+
+Each suite pays ~3.9 s of fixed overhead — node start, jiti, the extension load — and
+fifty suites is ~195 s of a ~340 s run spent loading the same extension fifty times. So
+`test/reentrancy.mjs` asks the obvious question: can they share one process?
+
+Nine of ten can. The tenth is the answer. `test-run-complete.mjs` passes alone and fails
+after `test-active-process.mjs`, with the reason printed by the gate itself:
+
+```
+a web surface is touched but the browser evidence was recorded for
+/tmp/asf-active-browser-evidence-KC0YuU, not /tmp/asf-rc-eJbt56
+```
+
+The evidence ledger is process-global. A suite that records browser evidence leaves it
+where the next suite's run finds it, and the completion gate correctly refuses evidence
+that belongs to another root. That is not a bug in either suite — it is the shape of the
+extension, which keeps module-level state (the DOD item list, the parameter table, the
+ledger, the runtime object) because a real session has exactly one of each.
+
+The experiment stays in the repo as a report rather than a runner: it names which suites
+survive and prints the failure that explains why the rest cannot.
+
+
 The iteration loop is where the time goes: edit, test, edit, test. `test/select.mjs`
 answers the question instead of leaving the agent to guess, and `run-all.sh --targeted`
 runs the answer. Across the last ten commits it picks 2%–69% of the suite, median about
