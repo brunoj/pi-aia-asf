@@ -12,6 +12,8 @@ export interface RunCardInput {
   ticketId?: string;
   auto?: boolean;
   steers?: number;
+  /** Standards ASF pointed at this run, split into read and still-unread. */
+  standards?: { read?: string[]; unread?: string[] };
 }
 export function renderRunCard(o?: RunCardInput): { text: string; bytes: number; over: boolean };
 export function cardSummary(o?: RunCardInput): string;

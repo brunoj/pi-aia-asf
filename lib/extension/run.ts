@@ -70,6 +70,16 @@ function decisionBlock(root: string): string {
   }
 }
 
+/** Standards ASF pointed at this run, split into read and still-unread. */
+function standardsLine(): { read: string[]; unread: string[] } {
+  const offered = [...runtime.standardsOffered].sort();
+  if (offered.length === 0) return { read: [], unread: [] };
+  return {
+    read: offered.filter((r) => runtime.standardsConsulted.has(r)),
+    unread: offered.filter((r) => !runtime.standardsConsulted.has(r)),
+  };
+}
+
 export function cardFor(state: AsfState | null, nextStep?: string, remedy?: string): string {
   if (!state) return "";
   const openDod = (runtime.lastSettleDecision?.missing || []).slice(0, 6);
@@ -94,6 +104,7 @@ export function cardFor(state: AsfState | null, nextStep?: string, remedy?: stri
     nextStep: step,
     remedy,
     filesTouched: state.filesTouched,
+    standards: standardsLine(),
     sourceExcluded: sourceExclusions(measureRootFor(state)),
     ticketId: state.ticketId,
     auto: state.auto,
