@@ -26,6 +26,12 @@ those, say `n/a: no persistence touched, because <reason>` and move on.
 Same inversion as Rule 19 and Rule 9: **when uncertain whether the model is
 touched, it is touched.**
 
+## Questions this answers
+
+- For each relationship touched: what owns the row, and what happens on delete?
+- Is the declaration written next to the constraint — class, owner, survival?
+- Does a test prove the non-effect: the tables this change does not name are unchanged?
+
 ## 1. Ownership classes — the vocabulary that was missing
 
 Every relationship you touch gets classified. The class decides the delete

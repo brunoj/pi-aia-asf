@@ -15,6 +15,12 @@ philosophy; OWASP A10:2025 (Mishandling of Exceptional Conditions).
 
 ---
 
+## Questions this answers
+
+- Does every external call have an explicit timeout?
+- Is every retry bounded, and is the operation idempotent?
+- When the dependency is down, does this degrade or hang?
+
 ## 1. Stability patterns (apply when the deliverable makes external calls)
 
 Every external call is an integration point — the most common source of

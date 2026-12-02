@@ -1,5 +1,11 @@
 # Phase 7 — Release Workflow
 
+## Questions this answers
+
+- What does .asf-release.json authorize for this state, and is approval needed?
+- Is the shipped artifact verified from the registry, not assumed?
+- Is the CHANGELOG entry real prose, not the release script's placeholder?
+
 ## Release policy (user-configurable)
 
 **Default stance:** publishing is the user's decision — the factory prepares

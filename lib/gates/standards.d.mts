@@ -12,4 +12,5 @@ export function standardsDue(
   root: string,
   opts?: { consulted?: Set<string>; offered?: Set<string> },
 ): StandardRoute[];
+export function questionsFor(ref: string, referencesDir: string): string[];
 export function standardsSteer(o: { file: string; due: StandardRoute[]; referencesDir: string; afterCompaction?: number }): string;

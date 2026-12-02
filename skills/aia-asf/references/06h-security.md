@@ -14,6 +14,12 @@ SLSA, gitleaks/OSV best practices.
 
 ---
 
+## Questions this answers
+
+- What is the untrusted input, and where does it cross into trusted code?
+- What is the abuse case, and which test fails without the fix?
+- Does any untrusted input reach a shell, query or path unvalidated?
+
 ## 0. One-line DoD (applies to ALL work, both scales)
 
 > **"No secrets in the repo; no untrusted input reaches a shell/query/path

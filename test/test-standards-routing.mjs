@@ -19,7 +19,7 @@ import { execFileSync } from "node:child_process";
 import { projectKey, __clearProjectCache } from "../lib/project.mjs";
 import { homeStateDir } from "../lib/home.mjs";
 
-import { BASELINE, ROUTES, standardsFor, standardsDue, standardRead, standardsSteer, isGovernedChange } from "../lib/gates/standards.mjs";
+import { BASELINE, ROUTES, standardsFor, standardsDue, standardRead, standardsSteer, isGovernedChange, questionsFor } from "../lib/gates/standards.mjs";
 
 let pass = 0, fail = 0;
 const chk = (name, cond, detail = "") => {
@@ -74,6 +74,34 @@ chk("NEGATIVE: a docs change gets nothing, not even the baseline", standardsDue(
 chk("a read of an installed reference is recognised",
   standardRead("/home/u/.pi/agent/npm/node_modules/pi-aia-asf/skills/aia-asf/references/06h-security.md") === "06h-security");
 chk("NEGATIVE: a project's own security.md is not the standard", standardRead("/p/docs/references/06h-security-notes.txt") === null);
+
+// ── the three questions, read from the standard itself ────────────────────────
+console.log("=== the steer carries the questions, not just a path ===");
+for (const r of ROUTES) {
+  const qs = questionsFor(r.ref, REF_DIR);
+  chk(`${r.ref} answers 2–3 questions`, qs.length >= 2 && qs.length <= 3, `${qs.length}: ${qs.join(" | ").slice(0, 80)}`);
+  chk(`${r.ref}'s questions come from its own file`, (() => {
+    const text = fs.readFileSync(path.join(REF_DIR, `${r.ref}.md`), "utf8");
+    return qs.every((q) => text.includes(q));
+  })());
+}
+const authSteer = standardsSteer({ file: "/p/src/auth/login.ts", due: standardsDue("/p/src/auth/login.ts", "/p"), referencesDir: REF_DIR });
+chk("the steer carries the security questions", /untrusted input/.test(authSteer) && /abuse case/.test(authSteer), authSteer.slice(0, 120));
+chk("and still names the full standard to open", /06h-security\.md/.test(authSteer));
+chk("it carries at most three questions per standard", (authSteer.match(/· /g) || []).length <= 3, String((authSteer.match(/· /g) || []).length));
+// A reference with no questions block falls back to the path — never to invented text.
+const bare = fs.mkdtempSync(path.join(os.tmpdir(), "asf-bare-ref-"));
+fs.writeFileSync(path.join(bare, "06h-security.md"), "# 06h\n\nNo questions here.\n");
+const bareSteer = standardsSteer({ file: "/p/src/auth/login.ts", due: [{ ref: "06h-security", why: "x" }], referencesDir: bare });
+chk("a reference without questions still names its path", /06h-security\.md/.test(bareSteer));
+chk("and invents no questions", !/· /.test(bareSteer), bareSteer);
+fs.rmSync(bare, { recursive: true, force: true });
+// Five questions in the file, three in the steer: the cap is real, not incidental.
+const five = fs.mkdtempSync(path.join(os.tmpdir(), "asf-five-ref-"));
+fs.writeFileSync(path.join(five, "06h-security.md"), "# 06h\n\n## Questions this answers\n\n- q1\n- q2\n- q3\n- q4\n- q5\n\n## Next\n");
+chk("a reference with five questions yields three", questionsFor("06h-security", five).length === 3, String(questionsFor("06h-security", five).length));
+chk("and they are the first three", questionsFor("06h-security", five).join(",") === "q1,q2,q3");
+fs.rmSync(five, { recursive: true, force: true });
 
 // ── the steer names absolute paths the agent can open ─────────────────────────
 const steer = standardsSteer({ file: "/p/src/auth/login.ts", due: standardsDue("/p/src/auth/login.ts", "/p"), referencesDir: REF_DIR });

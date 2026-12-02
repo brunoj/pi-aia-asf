@@ -14,6 +14,12 @@ determinism rules distilled from flaky-test failures.
 
 ---
 
+## Questions this answers
+
+- Which risk does each test derive from, and what is the non-trigger case?
+- Is the test deterministic — no clock, network, ordering or sleep dependence?
+- Is there an invariant/non-effect test for what this change must not alter?
+
 ## 1. Risk-based test derivation
 
 Test effort follows **risk = likelihood × impact**, not coverage for its own

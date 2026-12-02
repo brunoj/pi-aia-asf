@@ -18,6 +18,12 @@ the measurement research behind Rules 21-22, kept with the research artifacts an
 
 ---
 
+## Questions this answers
+
+- Does the spec contain a number, and is its measurement contract stated (percentile, load, samples, environment)?
+- Which tier did this change run — the cheap per-commit tier, or the scheduled deep one?
+- Is a regression claim a statistical comparison with raw samples, not a single run?
+
 ## 0. One-line DoD (applies to ALL work, both scales)
 
 > **"No numeric performance claim without its measurement contract; no
