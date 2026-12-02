@@ -62,8 +62,8 @@ chk("NEGATIVE: a file outside the root is never routed", standardsFor("/elsewher
 
 // ── what is due: baseline + domain, minus consulted, minus offered ────────────
 const due = standardsDue("/p/src/auth/login.ts", "/p").map((d) => d.ref);
-chk("the baseline is due on a first change", BASELINE.every((b) => due.includes(b)), due.join(","));
-chk("the domain standard is due with it", due.includes("06h-security"));
+chk("a first change carries the domain standard only", due.length === 1 && due[0] === "06h-security", due.join(","));
+chk("the baseline is NOT routed per edit — the contract carries it", !BASELINE.some((b) => due.includes(b)), due.join(","));
 const after = standardsDue("/p/src/auth/login.ts", "/p", { consulted: new Set(["06h-security", ...BASELINE]) });
 chk("a standard already read is not due again", after.length === 0, JSON.stringify(after));
 const offered = standardsDue("/p/src/auth/token.ts", "/p", { offered: new Set(["06h-security", ...BASELINE]) });
@@ -130,7 +130,7 @@ export async function run({ events, loadTs }) {
     chk("a read tool call kept 06b out of it", !/06b-testing-qa/.test(s1[0] || ""));
     chk("a shell read kept 06c out of it", !/06c-code-quality/.test(s1[0] || ""));
     chk("NEGATIVE: merely echoing a reference path is not a read — 06h is still pointed at", /06h-security/.test(s1[0] || ""), (s1[0] || "").slice(0, 200));
-    chk("the baseline 06i is pointed at", /06i-completeness/.test(s1[0] || ""));
+    chk("NEGATIVE: the baseline is not repeated per edit", !/06i-completeness|06b-testing-qa|06c-code-quality/.test(s1[0] || ""));
 
     await toolCall("edit", { path: "src/auth/login.ts", edits: [] });
     chk("a second change in the same domain does not steer again", (await settle()).length === 0);
@@ -146,7 +146,7 @@ export async function run({ events, loadTs }) {
     await toolCall("edit", { path: "src/auth/login.ts", edits: [] });
     const s3 = await settle();
     chk("after a compaction (real handler) the pointer is given again", s3.length === 1 && /06h-security/.test(s3[0]), String(s3.length));
-    chk("and it includes the baseline read before the compaction — that text is gone", /06b-testing-qa/.test(s3[0] || ""));
+    chk("the re-point carries the domain standard, not the baseline", /06h-security/.test(s3[0] || "") && !/06b-testing-qa/.test(s3[0] || ""));
 
     // The case delivery dedupe would swallow: the SAME pointer as before, after a
     // second compaction, with the baseline re-read so only the domain standard is due.
@@ -155,6 +155,37 @@ export async function run({ events, loadTs }) {
     await write("db/migrations/1.sql", "select 2;\n");
     const s4 = await settle();
     chk("a second compaction re-points a domain-only steer that was delivered before", s4.length === 1 && /06j-data-model/.test(s4[0] || ""), String(s4.length));
+
+    console.log("=== sparsity: one steer per domain, never one per edit ===");
+    const { MAX_STANDARD_STEERS_PER_RUN } = await loadTs("lib/extension/observe-standards.ts");
+    // The rule, at unit level: an offered domain is never offered again, so N edits
+    // in one domain cost one steer and six domains cost six — not one per edit.
+    const offered = new Set();
+    let steers = 0;
+    for (let i = 0; i < 50; i++) {
+      const due = standardsDue("src/auth/login.ts", root, { offered });
+      if (due.length) { steers++; for (const d of due) offered.add(d.ref); }
+    }
+    chk("50 edits in one domain cost ONE steer", steers === 1, String(steers));
+    const domains = [
+      "src/auth/a.ts", "db/migrations/2.sql", "src/client/http.ts",
+      "src/cache.ts", "test/test-y.mjs", ".github/workflows/ci.yml",
+    ];
+    const offered2 = new Set();
+    const order = [];
+    for (const f of domains) {
+      const due = standardsDue(f, root, { offered: offered2 });
+      if (due.length) { order.push(due[0].ref); for (const d of due) offered2.add(d.ref); }
+    }
+    chk("six domains cost six steers, one each", order.length === 6, String(order.length));
+    chk("the security domain is named first", order[0] === "06h-security", order.join(","));
+    chk("every domain got its own standard", new Set(order).size === 6, order.join(","));
+    chk("the cap is six, the number of domains", MAX_STANDARD_STEERS_PER_RUN === 6, String(MAX_STANDARD_STEERS_PER_RUN));
+
+    // Live: a standard already read is not pointed at, and the cap silences the rest.
+    await toolCall("read", { path: path.join(REF_DIR, "06h-security.md") });
+    await toolCall("edit", { path: "src/auth/b.ts", edits: [] });
+    chk("a standard already read is not pointed at", (await settle()).length === 0);
   } finally {
     process.chdir(PREV);
     fs.rmSync(root, { recursive: true, force: true });

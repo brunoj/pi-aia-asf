@@ -74,6 +74,8 @@ export interface RuntimeState {
    */
   standardsConsulted: Set<string>;
   standardsOffered: Set<string>;
+  /** Standards steers delivered this run — the sparsity budget. */
+  standardsSteers: number;
   passiveHeartbeatWritten: boolean;
   /** Re-anchoring is count-limited per run. */
   reanchorsThisRun: number;
@@ -155,6 +157,7 @@ export function resetRuntimeRun(): void {
   runtime.steerFires = {};
   runtime.reanchorsThisRun = 0;
   runtime.standardsOffered = new Set();
+  runtime.standardsSteers = 0;
 }
 
 /**
@@ -204,6 +207,7 @@ export const runtime: RuntimeState = {
   touchedFiles: [],
   standardsConsulted: new Set(),
   standardsOffered: new Set(),
+  standardsSteers: 0,
   passiveHeartbeatWritten: false,
   reanchorsThisRun: 0,
   tracked: createTracked(),

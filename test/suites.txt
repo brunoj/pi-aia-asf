@@ -15,6 +15,7 @@ test-decisions.mjs
 test-declarations.mjs
 test-obligations-install.mjs
 test-library-audit.mjs
+test-contract.mjs
 test-delegation.mjs
 test-delivery-report.mjs
 test-docs-integrity.mjs

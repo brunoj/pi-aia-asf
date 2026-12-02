@@ -19,7 +19,8 @@ import { loadState } from "../state.ts";
 import { cardFor } from "../run.ts";
 import { appendEvidence, queueSteer } from "../evidence.ts";
 import { checkBudget } from "../../skill-budget.mjs";
-import { forgetStandardsInContext } from "../observe-standards.ts";
+import { forgetStandardsInContext, compactionCount, referencesDir } from "../observe-standards.ts";
+import { contractSteer } from "../../gates/contract.mjs";
 import { ensureObligationsInstalled } from "../obligations-install.ts";
 import { ASF_ROOT } from "../../code-health/tools.mjs";
 import { join } from "node:path";
@@ -117,6 +118,19 @@ export function registerLifecycleHandlers(pi: ExtensionAPI): void {
   pi.on("session_compact", async () => {
     // The standards read before the compaction are no longer in context.
     forgetStandardsInContext();
+    // And neither is the contract. 1,588 compactions in the corpus, 18 library
+    // reads near one: the instructions were read once and then erased. This puts
+    // the floor back, once, short enough to read.
+    try {
+      const file = await loadState(projectName());
+      const cur = file.current;
+      const passive = cur?.passiveRunId && cur.passiveRunId === cur.runId;
+      if (cur && cur.phase !== "none" && !passive) {
+        queueSteer(contractSteer({ phase: cur.phase, compaction: compactionCount(), referencesDir: referencesDir() }));
+      }
+    } catch {
+      /* guidance never breaks a compaction */
+    }
     await rearmCard("session_compact");
   });
 
