@@ -85,6 +85,7 @@ export const EVENT_KINDS = new Set([
   // Emitted since the list was written; each was being rejected by the ledger validator.
   "run-cleared", "state-migrated", "park-suppressed", "tracked",
   "decision-read", "decision-cite", "decision-record", "decision-supersede", "decision-unread",
+  "obligations-installed",
 ]);
 export const persistedVerdicts = new Set<string>();
 export let passiveHeartbeatWritten = false;

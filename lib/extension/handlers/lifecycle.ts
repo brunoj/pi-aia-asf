@@ -20,6 +20,7 @@ import { cardFor } from "../run.ts";
 import { appendEvidence, queueSteer } from "../evidence.ts";
 import { checkBudget } from "../../skill-budget.mjs";
 import { forgetStandardsInContext } from "../observe-standards.ts";
+import { ensureObligationsInstalled } from "../obligations-install.ts";
 import { ASF_ROOT } from "../../code-health/tools.mjs";
 import { join } from "node:path";
 import { pendingSteers, deliveredSteers, MAX_REANCHORS_PER_RUN } from "../gate-state.ts";
@@ -157,6 +158,17 @@ async function startSession(ctx: unknown): Promise<void> {
     if (notice) queueSteer(notice);
   } catch {
     /* a budget reading never breaks session start */
+  }
+  // The guard reads declarations from <agentDir>/obligations.d, not from the npm
+  // package directory ASF installs into — so without this the 17 obligations ASF
+  // ships are loaded zero times. Idempotent; a failure is recorded, never fatal.
+  try {
+    const r = ensureObligationsInstalled();
+    if (r.installed || !/already current/.test(r.reason)) {
+      appendEvidence({ kind: "obligations-installed", path: r.path, installed: r.installed, reason: r.reason });
+    }
+  } catch {
+    /* a read-only home must not stop a session */
   }
   await rearmCard("session_start");
 }
