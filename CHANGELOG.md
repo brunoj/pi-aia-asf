@@ -11,6 +11,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### A piped suite is not a green suite
 
+### Which suites does this change actually affect?
+
+The iteration loop is where the time goes: edit, test, edit, test. `test/select.mjs`
+answers the question instead of leaving the agent to guess, and `run-all.sh --targeted`
+runs the answer. Across the last ten commits it picks 2%–69% of the suite, median about
+a quarter — because most changes touch a handful of files.
+
+It refuses whenever narrowing is not safe, and every refusal runs everything: nothing
+changed, a changed file outside the project, a changed file no suite references (we would
+be skipping the only test that could catch it). A refusal still lists every suite, so a
+caller that forgets to read `full` runs them all rather than none.
+
+A targeted run is recorded as a subset and cannot satisfy the publish floor, which needs
+a full green — so the worst case is an iteration run that misses something, never a
+publish on a green that did not happen. Seven mutations of the selector were reverted one
+at a time and each one failed the suite.
+
+
 `./test/run-all.sh | grep -c FAIL` exits with grep's status, not the suite's — and grep
 exits 0 exactly when the suite printed FAIL. A red suite recorded as green is the worst
 direction a gate can be wrong in, because the publish floor then accepts it. The run now

@@ -10,6 +10,13 @@
 #     already passed do not run again. ASF_RESUME=0 forces a full run.
 #   - leak snapshot: a suite that leaves temp dirs behind is a suite failure, not
 #     a surprise a week later.
+#
+# --targeted runs only the suites that reference the changed files. It is for the
+# iteration loop (edit, test, edit, test), where a full suite per edit is what
+# produced 524 full runs in one session. It is recorded as a SUBSET and cannot
+# satisfy the publish floor, which needs a full green — so a targeted run can never
+# be mistaken for one. When the selector cannot prove the narrowing is safe it says
+# FULL and the whole suite runs anyway.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
@@ -27,6 +34,18 @@ if [ "${ASF_RESUME:-1}" = "0" ]; then
   RUN="$SUITES"
 else
   RUN=$(node "$HERE/resume.mjs" plan $SUITES)
+fi
+
+TARGETED=0
+for arg in "$@"; do [ "$arg" = "--targeted" ] && TARGETED=1; done
+if [ "$TARGETED" = "1" ]; then
+  node "$HERE/select.mjs" --explain
+  PICKED=$(node "$HERE/select.mjs")
+  if [ "$PICKED" = "FULL" ]; then
+    echo "selector cannot narrow safely — running the full suite"
+  else
+    RUN="$PICKED"
+  fi
 fi
 
 fail=0
