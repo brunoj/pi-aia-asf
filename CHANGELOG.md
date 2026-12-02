@@ -17,6 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Why every suite keeps its own process
 
+### A gate that cannot tell text from an action
+
+`push-without-recorded-green` matched the words anywhere in the command text. A shell
+runs the *first word of a segment*, so `node -e 'x = "git push"'` runs node and passes it
+an argument — but the gate fired on it, and blocked an edit whose heredoc merely mentioned
+the words. Three times in one session, on work that had nothing to do with pushing, and
+then it escalated to a park because the same refusal kept "repeating".
+
+The rule now matches command position: the start of a line, or after `&&`, `;`, `|`, or a
+`sudo`/`env`/`time` wrapper. `commandSegments()` splits the way the shell does, and the
+destructive-git gate uses the same split for the same reason.
+
+The release script also runs the release preflight now. 0.21.29 was published and then
+could not be verified because `/tmp` was full — the worst state a release can be in, and
+one a disk check at the start would have prevented. The suite's own preflight runs at the
+suite bar, which is far lower than what a release needs.
+
 ### The typecheck is a gate, so it belongs in the suite
 
 A full suite went green while `npm run check` failed with two type errors, and the

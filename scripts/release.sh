@@ -24,6 +24,14 @@ npm whoami >/dev/null 2>&1 || { echo "not logged in to npm — run 'npm login' f
 # The gates run before anything is versioned, tagged or published. They used to
 # live only in habit: a release could ship with a type error or a red suite
 # because nothing between "npm run release" and npm publish ever ran them.
+#
+# Preflight FIRST, and at the release bar. A release installs the published package
+# into a throwaway prefix, which is hundreds of megabytes; the suite bar is far lower.
+# 0.21.29 was published and then could not be verified because /tmp was full — the
+# worst state a release can be in, and one a disk check at the start would have
+# prevented. The suite's own preflight runs at the suite bar and cannot catch this.
+echo "── gate: preflight ──────────────────────────────────────────"
+node scripts/preflight.mjs --release || { echo "release refused: preflight failed" >&2; exit 1; }
 echo "── gate: typecheck ──────────────────────────────────────────"
 npm run --silent check || { echo "release refused: typecheck failed" >&2; exit 1; }
 echo "── gate: test suite ─────────────────────────────────────────"

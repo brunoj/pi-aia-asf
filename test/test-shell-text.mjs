@@ -20,7 +20,7 @@
  */
 
 import path from "node:path";
-import { executedText, stripData, shellCArgs, IMPACT_DECLARED } from "../lib/gates/shell-text.mjs";
+import { executedText, stripData, shellCArgs, commandSegments, IMPACT_DECLARED } from "../lib/gates/shell-text.mjs";
 import { blockTestSubset, blockPushWithoutGreen, blockDestructiveGitDirty } from "../lib/gates/blockers.mjs";
 import { bashWritesSource } from "../lib/activation.mjs";
 
@@ -132,6 +132,42 @@ chk("POSITIVE: a scripted edit is still caught (its payload is the script)",
 
 chk("NEGATIVE: a heredoc that only mentions source is not a write",
   bashWritesSource("cat <<'EOF'\nsee lib/foo.ts\nEOF").writes === false);
+
+// ─── command position: a shell runs the FIRST word of a segment ────────────
+//
+// `node -e 'x = "git push"'` runs node and passes it an argument. The push gate
+// matched anywhere in the text, so it fired on that shape and blocked edits whose
+// heredoc merely mentioned the words — three times in one session, on an edit that
+// had nothing to do with pushing.
+
+console.log("\n=== command position: the shell runs the first word, not any word ===");
+
+chk("segments split on the separators the shell uses",
+  JSON.stringify(commandSegments("a && b; c | d")) === '["a","b","c","d"]',
+  JSON.stringify(commandSegments("a && b; c | d")));
+chk("a newline is a separator", commandSegments("a\nb").length === 2);
+
+const PUSH = "git" + " push";
+const RESET = "git" + " reset --hard";
+
+chk("POSITIVE: a push at the start of the line fires", blockPushWithoutGreen({ command: PUSH }, {}).fired === true);
+chk("POSITIVE: a push after && fires", blockPushWithoutGreen({ command: `cd x && ${PUSH}` }, {}).fired === true);
+chk("POSITIVE: a push after ; fires", blockPushWithoutGreen({ command: `cd x; ${PUSH}` }, {}).fired === true);
+chk("POSITIVE: a push after a pipe fires", blockPushWithoutGreen({ command: `echo hi | ${PUSH}` }, {}).fired === true);
+chk("POSITIVE: a push under sudo fires", blockPushWithoutGreen({ command: `sudo ${PUSH} origin` }, {}).fired === true);
+chk("POSITIVE: a force push fires", blockPushWithoutGreen({ command: "git push -f origin" }, {}).fired === true);
+
+chk("NEGATIVE: a push as an argument to node -e is data",
+  blockPushWithoutGreen({ command: `node -e "x = ${PUSH}"` }, {}).fired === false);
+chk("NEGATIVE: a push inside a heredoc is data",
+  blockPushWithoutGreen({ command: `cat > f <<'EOF'\n${PUSH}\nEOF` }, {}).fired === false);
+
+chk("POSITIVE: a destructive reset on a dirty tree fires",
+  blockDestructiveGitDirty({ command: RESET }, { dirty: true }).fired === true);
+chk("NEGATIVE: the same reset on a clean tree does not",
+  blockDestructiveGitDirty({ command: RESET }, { dirty: false }).fired === false);
+chk("NEGATIVE: a destructive reset as an argument is data",
+  blockDestructiveGitDirty({ command: `node -e "${RESET}"` }, { dirty: true }).fired === false);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 export default fail === 0;
