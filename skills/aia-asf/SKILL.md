@@ -316,7 +316,7 @@ reads at most 06b + 06c; large work reads the ones its phase calls for.
 | `04-adversarial.md` | adversarial checklist (spec/architecture/data-model/security lenses) | Phase 4 (large) |
 | `05-plan.md` | PLAN.md template + ADRs + quality scenarios + ATAM-lite + views + ownership table | Phase 5 (large) |
 | `06-implementation.md` | coding discipline, M4/M5, drift self-correction (P20) | Phase 6 |
-| `06b-testing-qa.md` | **mandatory** testing & QA standard (23 rules + DoD, incl. the measurement contract, performance placement and the gate rules) | before writing tests (always) |
+| `06b-testing-qa.md` | **mandatory** testing & QA standard (24 rules + DoD, incl. the measurement contract, performance placement, the gate rules and temp-artefact ownership) | before writing tests (always) |
 | `06b-appendix.md` | the long-form procedures behind 06b Rules 9, 15, 19 (browser verification, bounded waits, inner-loop selection, enforcement classes) | applying those rules, not reading them |
 | `06m-antipatterns.md` | the complete forbidden list (45 entries) behind the floor in SKILL.md | before implementing and before claiming done |
 | `06c-code-quality.md` | **mandatory** modularity standard (9 rules, deep modules, smells) | before structuring code |

@@ -16,7 +16,7 @@ import { join, sep } from "node:path";
 const ROOT = new URL("..", import.meta.url).pathname;
 
 const { resolveTools, missingTools, ASF_ROOT } = await import("../lib/code-health/tools.mjs");
-const { detectTools, runEslint, runJscpd, runMadge, listSourceFiles } = await import("../lib/code-health/run.mjs");
+const { detectTools, runEslint, runJscpd, runMadge, listSourceFiles, jscpdFileBudget } = await import("../lib/code-health/run.mjs");
 
 function fixture(files) {
   const dir = mkdtempSync(join(tmpdir(), "asf-health-"));
@@ -165,6 +165,35 @@ test("jscpd writes its report OUTSIDE the measured repo (a gate must not dirty t
     assert.ok(!outDir.startsWith(dir + sep) && outDir !== dir, `the report must not be written inside the project: ${outDir}`);
     // and the temp dir it created is cleaned up
     assert.ok(!existsSync(outDir), `the temp report dir must be removed afterwards: ${outDir}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("jscpd memory: the corpus is bounded, not the engine", async () => {
+  // jscpd v5 IS the Rust engine — measured here: 185 files → 52 MB, 1,370 → 390 MB,
+  // linear at ~285 KB/file. A 23,787-file project needs ~6.8 GB, and jscpd has been
+  // OOM-killed on this machine at 3–4 GB RSS. The memory is the corpus, so the
+  // budget is what protects the machine.
+  assert.ok(jscpdFileBudget(8 * 1024 ** 3) > jscpdFileBudget(2 * 1024 ** 3), "a bigger machine must get a bigger budget");
+  assert.ok(jscpdFileBudget(1) >= 500, "the budget must never collapse to zero");
+  assert.equal(jscpdFileBudget(0), 5000, "an unreadable memory figure must fall back, not to zero");
+
+  const dir = fixture({});
+  try {
+    for (let i = 0; i < 30; i++) writeFileSync(join(dir, `f${i}.mjs`), "export const x = 1;\n");
+    const refused = await runJscpd({ args: { thresholdPercent: 5, minLines: 5, minTokens: 30 } }, dir, { fileBudget: 10 });
+    assert.ok(typeof refused.error === "string", `a corpus over the budget must be refused, got ${JSON.stringify(refused)}`);
+    assert.match(refused.error, /not measured/, "the refusal must say it was not measured");
+    assert.match(refused.error, /30 source files/, "the refusal must name the file count");
+    assert.match(refused.error, /budget is 10/, "the refusal must name the budget");
+    assert.equal(refused.value, undefined, "a refused run must not report a value");
+
+    const ran = await runJscpd({ args: { thresholdPercent: 5, minLines: 5, minTokens: 30 } }, dir, {
+      fileBudget: 100,
+      execFn: async () => ({ code: 0, stdout: "", stderr: "", timedOut: false }),
+    });
+    assert.ok(!/not measured/.test(ran.error || ""), `under the budget it must run, got ${JSON.stringify(ran)}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

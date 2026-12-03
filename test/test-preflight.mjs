@@ -10,7 +10,9 @@
  * does not apply must not read as verified, and a probe that throws must not read
  * as healthy.
  */
+import fs from "node:fs";
 import { execFileSync } from "node:child_process";
+import { scratchDir } from "./scratch.mjs";
 import path from "node:path";
 
 import {
@@ -20,6 +22,9 @@ import {
   evaluatePreflight,
   preflightReport,
   diskFacts,
+  probeWritable,
+  isTmpfs,
+  PROBE_CAP_BYTES,
 } from "../lib/preflight.mjs";
 
 let pass = 0, fail = 0;
@@ -42,6 +47,8 @@ const healthy = (over = {}) => ({
   dirtyFiles: 0,
   whoami: "bruno_aia",
   registryOk: true,
+  probeOk: true,
+  probeError: "",
   ...over,
 });
 
@@ -49,12 +56,12 @@ section("1. a healthy machine passes, and says which checks ran");
 
 const ok = evaluatePreflight(healthy(), {});
 chk("the suite preflight passes", ok.ok === true, JSON.stringify(ok.problems));
-chk("it ran disk and inodes", ok.ran.join(",") === "disk,inodes", ok.ran.join(","));
+chk("it ran disk, inodes and the write probe", ok.ran.join(",") === "disk,inodes,quota", ok.ran.join(","));
 chk("NEGATIVE: it did NOT run the release-only checks", !ok.ran.includes("npm-auth") && !ok.ran.includes("git-clean"));
 chk("the report is empty when it passes", preflightReport(ok) === "");
 
 const rel = evaluatePreflight(healthy(), { release: true });
-chk("the release preflight runs all five", rel.ran.join(",") === "disk,inodes,git-clean,npm-auth,registry", rel.ran.join(","));
+chk("the release preflight runs all six", rel.ran.join(",") === "disk,inodes,quota,git-clean,npm-auth,registry", rel.ran.join(","));
 chk("and passes on a healthy machine", rel.ok === true, JSON.stringify(rel.problems));
 
 section("2. each check fails on its own, and names the cause");
@@ -93,6 +100,41 @@ const threw = collectFacts({ whoami: () => { throw new Error("npm not found"); }
 chk("a throwing probe leaves the fact unverified", threw.whoami === "", JSON.stringify(threw.whoami));
 chk("and an unverified fact fails the check that needs it", evaluatePreflight(threw, { release: true }).problems.some((p) => p.check === "npm-auth"));
 chk("NEGATIVE: the same unverified fact is harmless when the check does not apply", evaluatePreflight(threw, {}).ok === true);
+
+section("4b. the write probe: statfs is not the same question as 'can I write'");
+
+const probeDir = scratchDir("asf-probe-test-");
+const small = probeWritable(probeDir, 1024 * 1024);
+chk("a writable dir passes the probe", small.ok === true, JSON.stringify(small));
+chk("and the probe file is removed", fs.readdirSync(probeDir).length === 0, fs.readdirSync(probeDir).join(","));
+const nowhere = probeWritable("/definitely/not/a/directory", 1024);
+chk("NEGATIVE: an unwritable dir fails the probe", nowhere.ok === false, JSON.stringify(nowhere));
+chk("and it names a cause", typeof nowhere.error === "string" && nowhere.error.length > 0, nowhere.error);
+// A bar larger than the filesystem short-circuits on statfs — no 1 TB write attempt.
+const huge = probeWritable(probeDir, 1024 ** 4);
+chk("NEGATIVE: an impossible bar fails without writing", huge.ok === false && /need/.test(huge.error), huge.error);
+// The cap is the safety property: on tmpfs the bytes are RAM, so a 512 MB bar must
+// not write 512 MB. The first version did, and could have OOM-killed the machine.
+const capped = probeWritable(probeDir, 512 * MB);
+chk("a 512 MB bar writes at most the cap", capped.ok === true && capped.probed === PROBE_CAP_BYTES, `${capped.probed} of ${capped.required}`);
+chk("and reports the bar it was asked for", capped.required === 512 * MB, String(capped.required));
+chk("it knows when the target is tmpfs", capped.tmpfs === isTmpfs(probeDir), String(capped.tmpfs));
+// On tmpfs, available RAM is the real constraint for a large write.
+const noRam = probeWritable(probeDir, 512 * MB, { memAvailable: 100 * MB });
+chk("NEGATIVE: a tmpfs target with too little RAM fails", noRam.ok === false && /RAM/.test(noRam.error), noRam.error);
+const enoughRam = probeWritable(probeDir, 512 * MB, { memAvailable: 4 * 1024 * MB });
+chk("and enough RAM passes", enoughRam.ok === true, JSON.stringify(enoughRam));
+
+section("4c. the quota check reports what statfs cannot see");
+
+const quotaFail = evaluatePreflight(healthy({ probeOk: false, probeError: "EDQUOT" }), {});
+chk("a failed probe fails the preflight", quotaFail.ok === false);
+chk("and names the quota, not the disk", quotaFail.problems.some((p) => p.check === "quota"), quotaFail.problems.map((p) => p.check).join(","));
+chk("the detail carries the real error", /EDQUOT/.test(quotaFail.problems.find((p) => p.check === "quota").detail));
+chk("the remedy names the sweep", /sweep-temp/.test(quotaFail.problems.find((p) => p.check === "quota").remedy));
+// When statfs already says there is no room, one cause gets one line, not two.
+const noRoom = evaluatePreflight(healthy({ freeBytes: 10 * MB, probeOk: false }), {});
+chk("NEGATIVE: a full disk is reported once, by disk", noRoom.problems.filter((p) => p.check === "disk" || p.check === "quota").length === 1, noRoom.problems.map((p) => p.check).join(","));
 
 section("5. the disk facts are real, not assumed");
 

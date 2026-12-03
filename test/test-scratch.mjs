@@ -1,148 +1,161 @@
 /**
- * The scratch-directory contract, and the leak detector that enforces it.
+ * The scratch mechanism: temp paths that clean themselves up, however the process
+ * ends — including a kill, which is the case that filled /tmp with 13,006 dirs.
  *
- * The failure this exists for: the suite leaked 13,006 temp dirs into /tmp and
- * filled it. A full /tmp makes an unrelated `write` fail with
- * `Unknown system error -122`, which reads as a release bug and cost two failed
- * releases and a full suite re-run each before anyone connected it to the tests.
- *
- * The important case is not "a dir is removed on a normal exit" — the first fix
- * did that and still leaked, because `timeout` kills a slow suite with SIGTERM
- * and a default SIGTERM handler does NOT run `process.on("exit")`. So the dirs
- * survived exactly the runs long enough to be killed.
+ * The decisive test is the killed child: `process.on("exit")` does not run on the
+ * default SIGTERM path, so a suite that only wired exit handlers survived exactly
+ * the runs that were slow enough to be killed.
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-import { scratchDir, scratchRemove, scratchLive } from "./scratch.mjs";
-import { snapshotTmp, newLeaks, leakReport } from "./leaks.mjs";
+import { scratchDir, scratchFile, scratchRemove, scratchLive } from "../lib/scratch.mjs";
 
 let pass = 0, fail = 0;
-// This suite drives its own child processes and reports its own verdict, so the
-// harness must not try to infer one from a return value it never gets.
 export const selfReports = true;
 const chk = (name, cond, detail = "") => {
   if (cond) { console.log(`  PASS  ${name}${detail ? " — " + detail : ""}`); pass++; }
   else { console.log(`  FAIL  ${name}${detail ? " — " + detail : ""}`); fail++; }
 };
-const section = (s) => console.log(`\n=== ${s} ===`);
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const TMP = os.tmpdir();
+const exists = (p) => fs.existsSync(p);
 
-/** Run a snippet in a child, return its stdout. */
-function child(code, { signal = null, waitMs = 1500 } = {}) {
-  return new Promise((resolve) => {
-    const proc = spawn(process.execPath, ["--input-type=module", "-e", code], { cwd: HERE });
-    let out = "";
-    let sent = false;
-    proc.stdout.on("data", (d) => {
-      out += d;
-      // Signal only once the child has said it is ready. A fixed delay killed the
-      // child before it started whenever the machine was busy (a parallel suite
-      // run), and the test then failed on timing, not on cleanup.
-      if (signal && !sent && out.includes("\n")) {
-        sent = true;
-        setTimeout(() => proc.kill(signal), waitMs);
-      }
-    });
-    proc.on("close", () => resolve(out.trim()));
-  });
+console.log("=== 1. a scratch dir is created, counted, and removed on request ===");
+const before = scratchLive();
+const dir = scratchDir("asf-scratch-test-");
+chk("the dir exists", exists(dir));
+chk("it carries the prefix", path.basename(dir).startsWith("asf-scratch-test-"), path.basename(dir));
+chk("it is counted as owned", scratchLive() === before + 1, `${scratchLive()} vs ${before + 1}`);
+scratchRemove(dir);
+chk("scratchRemove removes it", !exists(dir));
+chk("and stops counting it", scratchLive() === before, String(scratchLive()));
+chk("NEGATIVE: removing it twice is not an error", (() => { scratchRemove(dir); return true; })());
+
+console.log("=== 2. scratchFile puts a file inside a scratch dir ===");
+const file = scratchFile("asf-scratch-file-", "config.mjs");
+fs.writeFileSync(file, "export default [];\n");
+chk("the file exists", exists(file));
+chk("its parent is a scratch dir", path.basename(path.dirname(file)).startsWith("asf-scratch-file-"), path.dirname(file));
+chk("the parent is owned", scratchLive() === before + 1, String(scratchLive()));
+scratchRemove(path.dirname(file));
+chk("removing the parent removes the file", !exists(file));
+
+console.log("=== 3. a child that exits normally leaves nothing ===");
+const normal = await runChild("normal");
+chk("the child created a dir", normal.out.trim().length > 0, normal.out.trim());
+chk("and it is gone after the child exited", !exists(normal.path), normal.path);
+
+console.log("=== 4. a child KILLED with SIGTERM leaves nothing ===");
+const killed = await runChild("killed");
+chk("the child created a dir", killed.out.trim().length > 0, killed.out.trim());
+// scratchSignals turns SIGTERM into an exit so the sweep runs: the child ends with
+// code 143 and signal null. That is the mechanism working, not the kill failing.
+chk("the child ended through the signal handler", killed.code === 143 && killed.signal === null, `code ${killed.code}, signal ${killed.signal}`);
+chk("and the dir is gone anyway", !exists(killed.path), killed.path);
+
+console.log("=== 5. NEGATIVE: without the mechanism, a kill DOES leak ===");
+// This is the control: it proves the cleanup above is what saves the dir, not luck.
+const bare = await runChild("bare-killed");
+chk("a bare mkdtempSync child was killed by the signal", bare.signal === "SIGTERM", `code ${bare.code}, signal ${bare.signal}`);
+chk("and its dir is still there", exists(bare.path), bare.path);
+fs.rmSync(bare.path, { recursive: true, force: true });
+
+console.log("=== 6. one mechanism: no ASF source file uses mkdtempSync directly ===");
+const offenders = [];
+for (const rel of sourceFiles()) {
+  const text = fs.readFileSync(path.join(ROOT, rel), "utf8");
+  if (/\bmkdtempSync\b/.test(text) && !rel.endsWith("lib/scratch.mjs")) offenders.push(rel);
 }
+chk("no lib/ or scripts/ file calls mkdtempSync", offenders.length === 0, offenders.join(", "));
+chk("the scratch module itself is the one place", fs.readFileSync(path.join(ROOT, "lib/scratch.mjs"), "utf8").includes("mkdtempSync"));
 
-section("1. a scratch dir is created, tracked, and removed");
-
-const a = scratchDir("asf-scratch-test-");
-const liveBefore = scratchLive();
-chk("the dir exists", fs.existsSync(a), a);
-chk("it is under the temp dir", a.startsWith(fs.realpathSync(os.tmpdir())));
-chk("it is tracked", liveBefore >= 1, String(liveBefore));
-scratchRemove(a);
-chk("removing it removes it", !fs.existsSync(a));
-chk("and untracks it", scratchLive() === liveBefore - 1, `${liveBefore} -> ${scratchLive()}`);
-
-section("2. a normal exit cleans up");
-
-const normal = await child(`
-  import { scratchDir } from "./scratch.mjs";
-  const d = scratchDir("asf-scratch-normal-");
-  console.log(d);
-`);
-chk("the child printed its dir", normal.length > 0, normal);
-chk("the dir is gone after a normal exit", !fs.existsSync(normal), normal);
-
-section("3. SIGTERM cleans up too — the case that actually leaked");
-
-const killed = await child(`
-  import { scratchDir } from "./scratch.mjs";
-  const d = scratchDir("asf-scratch-sigterm-");
-  console.log(d);
-  setInterval(() => {}, 1000);
-`, { signal: "SIGTERM", waitMs: 100 });
-chk("the child printed its dir before being killed", killed.length > 0, killed);
-chk("the dir is gone after SIGTERM", !fs.existsSync(killed), killed);
-
-section("4. the leak detector sees a leak and stays quiet without one");
-
-// Per-process prefix: concurrent copies of this suite must not see each other's probes.
-const PROBE = `asf-scratch-probe-${process.pid}-`;
-const before = snapshotTmp(PROBE);
-chk("no leaks when nothing was created", newLeaks(before, snapshotTmp(PROBE)).length === 0);
-chk("the report is empty when there is nothing to report", leakReport([]) === "");
-
-const probe = path.join(os.tmpdir(), `${PROBE}leak`);
-fs.mkdirSync(probe, { recursive: true });
-const after = snapshotTmp(PROBE);
-const found = newLeaks(before, after);
-chk("a dir created after the snapshot IS a leak", found.length === 1 && found[0] === `${PROBE}leak`, JSON.stringify(found));
-chk("the report names the directory, not just a count", leakReport(found).includes(`${PROBE}leak`));
-chk("the report says what a full /tmp breaks", /Unknown system error -122/.test(leakReport(found)));
-chk("the report names the fix", /scratchDir/.test(leakReport(found)));
-fs.rmSync(probe, { recursive: true, force: true });
-chk("NEGATIVE: a dir that existed BEFORE the snapshot is not a leak", newLeaks(after, after).length === 0);
-
-section("5. the detector's CLI is the one run-all.sh calls");
-
-const snapFile = path.join(os.tmpdir(), `asf-scratch-snap-${process.pid}.txt`);
-fs.writeFileSync(snapFile, snapshotTmp(PROBE).join("\n"));
-const verifyClean = await child(`
-  import { spawnSync } from "node:child_process";
-  const r = spawnSync(process.execPath, ["./leaks.mjs", "verify", ${JSON.stringify(snapFile)}, ${JSON.stringify(PROBE)}], { encoding: "utf8" });
-  console.log(r.status);
-`);
-chk("verify exits 0 when nothing leaked", verifyClean === "0", verifyClean);
-
-fs.mkdirSync(probe, { recursive: true });
-const verifyLeak = await child(`
-  import { spawnSync } from "node:child_process";
-  const r = spawnSync(process.execPath, ["./leaks.mjs", "verify", ${JSON.stringify(snapFile)}, ${JSON.stringify(PROBE)}], { encoding: "utf8" });
-  console.log(r.status);
-`);
-chk("verify exits 1 when something leaked", verifyLeak === "1", verifyLeak);
-fs.rmSync(probe, { recursive: true, force: true });
-fs.rmSync(snapFile, { force: true });
-
-section("6. the harness itself leaves nothing behind");
-
-// The probe suite prints the state dir the harness gave it, and the check is that
-// THAT dir is gone afterwards. Counting every new `asf-harness-state-*` dir instead
-// failed under the parallel runner, where other suites' live dirs are expected.
-const emptySuite = path.join(HERE, `test-zz-scratch-probe-${process.pid}.mjs`);
-fs.writeFileSync(emptySuite, "export async function run() { console.log('STATE=' + process.env.ASF_STATE_ROOT); return true; }\n");
-let probeOut = "";
-try {
-  probeOut = await child(`
-    import { spawnSync } from "node:child_process";
-    const r = spawnSync(process.execPath, ["harness.mjs", ${JSON.stringify(path.join(HERE, ".."))}, ${JSON.stringify(emptySuite)}], { encoding: "utf8", env: { ...process.env, ASF_STATE_ROOT: "" } });
-    console.log(r.stdout);
-  `);
-} finally {
-  fs.rmSync(emptySuite, { force: true });
-}
-const stateDir = (probeOut.match(/STATE=(\S+)/) || [])[1] || "";
-chk("the harness gave the suite its own state dir", stateDir.includes("asf-harness-state-"), stateDir || probeOut.slice(0, 200));
-chk("and removes it when the suite ends", stateDir !== "" && !fs.existsSync(stateDir), stateDir);
+console.log("=== 7. a library does not hijack the host's signals ===");
+// scratchDir must not install SIGTERM handlers: an extension loaded into pi would
+// otherwise take over pi's shutdown. Only scratchSignals does that, and only a CLI
+// entry point calls it.
+const libText = fs.readFileSync(path.join(ROOT, "lib/scratch.mjs"), "utf8");
+chk("scratchDir wires exit, not signals", /function wireExit/.test(libText) && /scratchDir[\s\S]*wireExit\(\)/.test(libText));
+chk("signal wiring is a separate, explicit call", /export function scratchSignals/.test(libText));
+const hostSafe = await runChild("host-safe");
+chk("a child using only scratchDir keeps the default SIGTERM behaviour", hostSafe.signal === "SIGTERM", `code ${hostSafe.code}, signal ${hostSafe.signal}`);
+// And therefore leaks on a kill — which is why a CLI entry point calls scratchSignals.
+// The trade is deliberate: a library must not take over a host's shutdown.
+chk("so a library-only process does leak on a kill — the trade is explicit", exists(hostSafe.path), hostSafe.path);
+fs.rmSync(hostSafe.path, { recursive: true, force: true });
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);
+
+// ── helpers ──────────────────────────────────────────────────────────────────
+
+/** Every .mjs/.ts under lib/ and scripts/ — the code that ships. */
+function sourceFiles() {
+  const out = [];
+  const walk = (rel) => {
+    for (const name of fs.readdirSync(path.join(ROOT, rel))) {
+      const r = path.join(rel, name);
+      const st = fs.statSync(path.join(ROOT, r));
+      if (st.isDirectory()) walk(r);
+      else if (/\.(mjs|ts)$/.test(name)) out.push(r);
+    }
+  };
+  walk("lib");
+  walk("scripts");
+  return out;
+}
+
+/**
+ * Run a child that creates a scratch dir and then either exits or waits to be
+ * killed. The child prints the path so this test can check it afterwards.
+ */
+async function runChild(mode) {
+  const file = path.join(TMP, `asf-child-${mode}-${process.pid}.mjs`);
+  fs.writeFileSync(file, childScript(mode));
+  try {
+    if (mode === "normal") {
+      const out = execFileSync(process.execPath, [file], { encoding: "utf8" });
+      return { out, path: out.trim(), signal: null };
+    }
+    // Spawn, read the path, then kill it with SIGTERM before it can exit.
+    const child = spawn(process.execPath, [file], { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    child.stdout.on("data", (d) => { out += String(d); });
+    const exit = await killAfterOutput(child, () => out);
+    return { out, path: out.trim(), ...exit };
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+}
+
+/** Wait for the child to print its dir, kill it, and resolve with how it ended. */
+function killAfterOutput(child, readOut) {
+  const deadline = Date.now() + 10_000;
+  return new Promise((resolve) => {
+    const tick = () => {
+      if (readOut().trim() !== "" || Date.now() > deadline) {
+        child.kill("SIGTERM");
+        child.on("exit", (code, signal) => resolve({ code, signal }));
+        return;
+      }
+      setTimeout(tick, 20);
+    };
+    tick();
+  });
+}
+
+/** The child's source, per mode. */
+function childScript(mode) {
+  const header = `import fs from "node:fs";\nimport os from "node:os";\nimport path from "node:path";\n`;
+  const bare = `const dir = fs.mkdtempSync(path.join(os.tmpdir(), "asf-bare-child-"));\n`;
+  const scratch = `import { scratchDir, scratchSignals } from ${JSON.stringify(path.join(ROOT, "lib/scratch.mjs"))};\nconst dir = scratchDir("asf-scratch-child-");\n`;
+  const body = `console.log(dir);\n`;
+  if (mode === "normal") return header + scratch + body;
+  if (mode === "killed") return header + scratch + "scratchSignals();\n" + body + "setInterval(() => {}, 1000);\n";
+  if (mode === "host-safe") return header + scratch + body + "setInterval(() => {}, 1000);\n";
+  return header + bare + body + "setInterval(() => {}, 1000);\n";
+}

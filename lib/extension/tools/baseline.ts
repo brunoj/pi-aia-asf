@@ -23,8 +23,8 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
+import { scratchDir } from "../../scratch.mjs";
 import { join } from "node:path";
 import { exec } from "../../code-health/exec.mjs";
 import { deriveSuiteRun, isTestCommand } from "../../gates/suite-runs.mjs";
@@ -74,7 +74,8 @@ async function runAtHead(opts: {
   timeoutMs: number;
 }) {
   const { root, head, command, execFn, timeoutMs } = opts;
-  const dir = mkdtempSync(join(tmpdir(), "asf-baseline-"));
+  // A worktree is a temp dir too: a killed run must not leave it behind.
+  const dir = scratchDir("asf-baseline-");
   try {
     const add = await execFn("git", ["worktree", "add", "--detach", dir, head], { cwd: root, timeoutMs: 60_000 }).catch((e) => ({ code: -1, stdout: "", stderr: String(e && e.message || e) }));
     if (add.code !== 0) return { error: `could not create a worktree at ${head.slice(0, 8)}: ${(add.stderr || add.stdout || "").slice(0, 200)}` };

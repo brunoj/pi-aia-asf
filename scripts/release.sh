@@ -32,6 +32,14 @@ npm whoami >/dev/null 2>&1 || { echo "not logged in to npm — run 'npm login' f
 # prevented. The suite's own preflight runs at the suite bar and cannot catch this.
 echo "── gate: preflight ──────────────────────────────────────────"
 node scripts/preflight.mjs --release || { echo "release refused: preflight failed" >&2; exit 1; }
+
+# The release gates write hundreds of megabytes of temp trees (a published-package
+# install, a byte-for-byte comparison copy). The suite checks its own leaks; nothing
+# checked the release's, and a release that leaves 500 MB behind is how the NEXT one
+# fails with a quota error that looks like a code bug.
+LEAK_SNAP="$(mktemp)"
+trap 'rm -f "$LEAK_SNAP"' EXIT
+node test/leaks.mjs snapshot > "$LEAK_SNAP"
 echo "── gate: typecheck ──────────────────────────────────────────"
 npm run --silent check || { echo "release refused: typecheck failed" >&2; exit 1; }
 echo "── gate: test suite ─────────────────────────────────────────"
@@ -152,6 +160,12 @@ if [ "${BMX_SKIP_LOCAL_INSTALL:-}" != "1" ]; then
     echo "release INCOMPLETE: ${NEW_VERSION} is published but the extension pi actually loads is not it" >&2
     exit 1
   }
+fi
+
+echo "── gate: the release left no temp trees ──────────────────"
+if ! node test/leaks.mjs verify "$LEAK_SNAP"; then
+  echo "release INCOMPLETE: the gates left temp trees behind (listed above)" >&2
+  exit 1
 fi
 
 echo ""

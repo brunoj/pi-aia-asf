@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { collectFacts, evaluatePreflight, preflightReport } from "../lib/preflight.mjs";
+import { collectFacts, evaluatePreflight, preflightReport, NEED } from "../lib/preflight.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const release = process.argv.includes("--release");
@@ -54,12 +54,16 @@ async function registryReachable() {
 // no preflight, so the probe shape is explicit here.
 const registryOk = await registryReachable();
 
-const facts = collectFacts({
-  dirty: () => gitDirty() > 0,
-  dirtyFiles: gitDirty,
-  whoami: npmWhoami,
-  registryOk: () => registryOk,
-});
+const facts = collectFacts(
+  {
+    dirty: () => gitDirty() > 0,
+    dirtyFiles: gitDirty,
+    whoami: npmWhoami,
+    registryOk: () => registryOk,
+  },
+  // The probe writes the bytes this bar needs, so it must know which bar.
+  { need: release ? NEED.release : NEED.suite },
+);
 
 const result = evaluatePreflight(facts, { release });
 const report = preflightReport(result);

@@ -36,6 +36,7 @@ const ROOT = path.join(HERE, "..");
 /** Where pi loads extensions from, unless the operator says otherwise. */
 export { settingsPath, manifestPin, pinVersion, syncManifest, manifestStep } from "./pi-manifest.mjs";
 import { settingsPath, manifestStep } from "./pi-manifest.mjs";
+import { scratchDir, scratchRemove } from "../lib/scratch.mjs";
 
 export function extensionDir(env = process.env) {
   const explicit = env.PI_EXTENSION_DIR;
@@ -188,7 +189,7 @@ function verifyAgainstRegistry(dir, name, version) {
     return 1;
   }
 
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), "asf-install-verify-"));
+  const work = scratchDir("asf-install-verify-");
   try {
     const published = fetchPublished(name, version, work);
     const d = diffTrees(target, published);
@@ -203,7 +204,7 @@ function verifyAgainstRegistry(dir, name, version) {
     console.log(`local install verified: ${name}@${version} in ${dir} matches the registry byte-for-byte (${tree(published).length} files)`);
     return 0;
   } finally {
-    fs.rmSync(work, { recursive: true, force: true });
+    scratchRemove(work);
   }
 }
 

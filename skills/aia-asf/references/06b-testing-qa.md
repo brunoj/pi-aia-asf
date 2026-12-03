@@ -479,3 +479,42 @@ band**; anything outside the band is explicit user configuration and is labelled
 measurement rather than tuning it, and a project may not calibrate its way out
 of a valid comparison. It may only make the comparison more patient. See
 `/asf config`.
+
+## Rule 24 — A process that writes temp files owns their removal
+
+**The rule:** whatever creates a temp file or directory removes it, however the
+process ends — normal exit, thrown error, or a kill. A leak is a defect in the
+work, not housekeeping someone else does later.
+
+**Why it is a rule and not tidiness.** The suite created ~60 temp dirs; three
+suites never removed theirs, and `process.on("exit")` did not run when `timeout`
+killed a slow suite. 13,006 dirs accumulated and filled `/tmp`. A full `/tmp`
+makes an unrelated `write` fail with `Unknown system error -122`, which reads as
+a release bug and cost two full suite runs (340 s each) to rule out. Later, a
+per-user quota on `/tmp` was spent while `statfs` still reported 611 MB free:
+`0.23.0` was published and then could not be verified, because the install gate
+died on a 400 MB write. Both failures were temp artefacts, and neither was
+discovered by the work that caused it.
+
+**What it requires:**
+
+- **One mechanism, not a habit.** Use the shared scratch helper
+  (`lib/scratch.mjs`, `scratchDir` / `scratchFile`) instead of a bare
+  `mkdtempSync`. Cleanup is registered in one place, so a caller cannot forget it.
+- **Cleanup must survive a kill.** `process.on("exit")` does not run on the
+  default `SIGTERM` path. A CLI entry point calls `scratchSignals()`; a library
+  loaded into a host does not, because it does not own the host's shutdown.
+- **A leak is a failing run.** The suite snapshots the temp dir before and
+  verifies after; the release does the same around its gates. A run that leaves
+  entries behind fails, and the failure names them.
+- **Check you can write before you start.** `statfs` free bytes is not the same
+  question as "can I write this": a per-user quota is invisible to it. Preflight
+  writes the bytes the bar requires and removes them, so a machine that cannot
+  hold the work refuses in seconds instead of failing mid-release.
+
+**What it forbids — sweeping.** Clean only what you created, in your own
+namespace, and never what is open. A general "clean up `/tmp`" is a licence to
+delete someone else's data: on this machine two log files were open by running
+processes while a pattern sweep would have removed them. A sweep, if you write
+one, is limited to your own prefix, to entries older than an age limit, and to
+paths no live process holds open (`scripts/sweep-temp.mjs` is the shape).

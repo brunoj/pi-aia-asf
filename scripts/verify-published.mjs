@@ -28,10 +28,10 @@
  * Exit 0 only if every check passes.
  */
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { scratchDir, scratchRemove, scratchSignals } from "../lib/scratch.mjs";
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8"));
@@ -90,15 +90,11 @@ check("the registry recorded a shasum", /^[0-9a-f]{40}$/.test(entry?.dist?.shasu
 // ---------------------------------------------------------------------------
 console.log("\n── 2 — install it from the registry into a fresh prefix ─────");
 // ---------------------------------------------------------------------------
-const tmp = mkdtempSync(join(tmpdir(), "asf-published-"));
-// Clean up on EVERY exit path, not just the happy one. The cleanup used to live in
-// `finish()`, so a throw anywhere above it left the install tree behind — and that
-// tree is hundreds of megabytes of node_modules. On a small /tmp that is how a
-// release fails with `Unknown system error -122` on write, and how the next release
-// has to re-run the whole suite to find out.
-process.on("exit", () => {
-  try { rmSync(tmp, { recursive: true, force: true }); } catch {}
-});
+const tmp = scratchDir("asf-published-");
+// Clean up on EVERY exit path, not just the happy one — and on SIGTERM too, because
+// this tree is hundreds of megabytes of node_modules and a killed gate is exactly
+// when it matters. scratchDir owns both; the cleanup used to live in `finish()`.
+scratchSignals();
 const installDir = join(tmp, "install");
 mkdirSync(installDir, { recursive: true });
 
@@ -212,7 +208,7 @@ finish();
 function finish() {
   const failed = results.filter((r) => !r.cond);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
-  try { rmSync(tmp, { recursive: true, force: true }); } catch {}
+  scratchRemove(tmp);
   if (failed.length) {
     console.log(`PUBLISHED ARTIFACT NOT VERIFIED: ${NAME}@${VERSION} — ${failed.map((f) => f.name).join(" | ")}`);
     process.exit(1);

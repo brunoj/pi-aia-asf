@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A process that writes temp files owns their removal
+
+The suite leaked 13,006 temp dirs into `/tmp` and filled it; a full `/tmp` fails an
+unrelated `write` with `Unknown system error -122`, which reads as a release bug.
+Later a per-user quota on `/tmp` was spent while `statfs` still reported 611 MB
+free: 0.23.0 was published and then could not be verified, because the install
+gate died on a 400 MB write. Both failures were temp artefacts, and neither was
+discovered by the work that caused it.
+
+- **One mechanism.** `lib/scratch.mjs` owns every temp path ASF creates —
+  the health tools' eslint config and jscpd output, the baseline worktree, the
+  release gates' install trees. Cleanup is registered once, so a caller cannot
+  forget it, and it survives a kill: `process.on("exit")` does not run on the
+  default `SIGTERM` path, which is exactly how the dirs accumulated.
+- **The signal half is opt-in.** A CLI entry point calls `scratchSignals()`; a
+  library loaded into a host does not, because it does not own the host's shutdown.
+- **Preflight probes the write, not just the disk.** `statfs` cannot see a
+  per-user quota. The check now writes — but bounded at 64 MB, because on tmpfs
+  the bytes are RAM: the first version wrote the full 512 MB bar and could have
+  OOM-killed the machine it was checking. On tmpfs it also compares the bar
+  against `MemAvailable`.
+- **The release checks its own leaks.** `release.sh` snapshots the temp dir
+  before its gates and verifies after them; a release that leaves 500 MB behind
+  is how the next one fails with a quota error that looks like a code bug.
+- **`scripts/sweep-temp.mjs`** removes only ASF's own prefix, only entries older
+  than an age limit, and never anything a live process holds open. Dry run by
+  default. `--tmpdir` exists so a test can point it at a fixture: a test that runs
+  `--apply` against the real temp dir deletes real data the moment one check
+  inside the sweep is wrong.
+- **06b Rule 24** states the rule, including what it forbids: sweeping. Clean
+  what you created, in your own namespace, never what is open.
+- **jscpd's memory is the corpus, not the engine.** v5 is already the Rust
+  binary; measured here at 185 files → 52 MB and 1,370 → 390 MB, linear at
+  ~285 KB/file, so a 23,787-file project needs ~6.8 GB and jscpd has been
+  OOM-killed on this machine at 3–4 GB RSS. Duplication is now refused with a
+  "not measured" reason when the corpus exceeds a quarter of available RAM,
+  instead of risking the machine.
+
+
 ## [0.23.0] - 2026-12-02
 
 ### Instructions that survive a compaction, and a check that is not a reading assignment
