@@ -69,14 +69,14 @@ export async function run() {
     chk("rows are the PLANNED metrics", Array.isArray(measured.rows) && measured.rows.length > 0, `rows=${measured.rows?.length}`);
     chk("ran is what actually measured", Number.isFinite(measured.ran), `ran=${measured.ran}`);
     chk("with a toolchain, rows and ran are different numbers and both are true",
-      measured.rows.length === 9 && measured.ran > 0 && measured.ran <= measured.rows.length, `rows=${measured.rows.length} ran=${measured.ran}`);
+      measured.rows.length === 10 && measured.ran > 0 && measured.ran <= measured.rows.length, `rows=${measured.rows.length} ran=${measured.ran}`);
     chk("a metric that does not apply is neither ran nor skipped (modelFindings)",
       measured.rows.length - measured.ran - measured.skipped >= 0, `ran=${measured.ran} skipped=${measured.skipped}`);
 
     // The defect's shape: no tools resolvable, so every metric is planned and
-    // none run. rows.length would have recorded this as a nine-metric audit.
+    // none run. rows.length would have recorded this as a ten-metric audit.
     const none = await runHealth(root, [], { tools: {} });
-    chk("no toolchain -> rows still 9, ran 0 (the exact defect)", none.rows.length === 9 && none.ran === 0, `rows=${none.rows.length} ran=${none.ran} skipped=${none.skipped}`);
+    chk("no toolchain -> rows still 10, ran 0 (the exact defect)", none.rows.length === 10 && none.ran === 0, `rows=${none.rows.length} ran=${none.ran} skipped=${none.skipped}`);
     chk("skipped is carried out too", none.skipped === 8, `skipped=${none.skipped}`);
     chk("the report itself says nothing was measured", /no metric could run|skipped/i.test(none.text), none.text.split("\n").filter((l) => /skipped|no metric/i.test(l))[0]?.trim().slice(0, 70));
     chk("and the entry built from it says scanned 0", healthRunEntry(none, "standard").scanned === 0);

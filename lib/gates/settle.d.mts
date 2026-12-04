@@ -54,6 +54,12 @@ export function decideSettlement(
     channel?: import("./input-channel.mjs").InputChannel | null;
     /** Pre-computed decision floor gaps (see lib/gates/decisions.mjs). */
     decisionGaps?: { gate?: string; gap: string; remedy: string }[];
+    /**
+     * Did this run touch store code? A store edit owes the model and
+     * index-coverage levels at EVERY scale — scale decides ceremony, not whether
+     * a store is examined.
+     */
+    storeTouched?: boolean;
   },
 ): SettleDecision;
 export function renderCompletionGate(decision: { missing: string[]; park?: ParkRequest; reported?: string[] } | null): string;

@@ -63,6 +63,42 @@ the governing standard in context zero times.
   steer. It now matches `indexes`, plus `query`, `scan`, `sort`, `lookup`, `join`.
 - **Segment-anchored:** `restore.ts` is not a store and `feedback.ts` is not a db.
 
+### A store edit owes a store measurement, at every scale
+
+The completion gate enforced a green suite, a health verdict (when one was
+recorded), browser verification and clean-room install. It never read `model` or
+`perf-evidence`: `settle.mjs` and `ledger-facts.mjs` contained zero references to
+either. The DoD report printed twenty items and the gate consulted five.
+
+Scale then decided whether a store was examined at all: `healthScopeGap` returns
+early for small runs, so an auto-opened run — every run a project makes when it is
+not doing a release — owed nothing but a passing test run. One project closed 18
+such runs on a green suite while its health gate failed 8 of 9 metrics and its
+database saturated a CPU.
+
+- **`storeTouched`** (`lib/gates/store.mjs`): a run that edits store code owes the
+  model and index-coverage levels, at every scale. A store is named by its path
+  *or* by what it does — `modules/mongodb/mongodb.js` by name, `src/anything.ts`
+  that calls `.collection("x").find()` by behaviour.
+- **A skipped level is a gap, not a pass.** If the health gate skipped
+  `modelFindings` or `indexCoverage`, the run is refused with the level named.
+- **Index coverage** (`lib/code-health/index-coverage.mjs`): every collection the
+  code reads must have an index declared anywhere in the project — `createIndex`,
+  `CREATE INDEX ... ON`, or a registry object whose key is the collection and
+  whose value carries `key:`. This is the gate a project writes for itself after
+  the fourth "the database is slow again" incident, generalised.
+- **Non-triggers, because a gate that fires on everything is ignored:** an
+  `_id`-only read needs no extra index, an insert-only collection needs none, a
+  collection named by a variable is invisible rather than guilty, and
+  `asf-perf-accept: <reason>` waives one with a reason that appears in the report.
+- **The store is detected by usage too.** `hasPersistenceFiles` is name-based, so
+  a project whose queries live in `src/anything.ts` had the model level disabled;
+  a store driver in `package.json` now makes both levels apply.
+
+Six mutations, each caught: dropping index declarations (4 fails), never treating
+a read as by-id (2), ignoring the waiver (1), removing the store branch (9), not
+reading touched files (2), never recognising a driver dependency (4).
+
 
 ## [0.23.0] - 2026-12-02
 

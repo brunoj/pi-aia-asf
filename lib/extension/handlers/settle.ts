@@ -16,6 +16,7 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { decideSettlement } from "../../gates/settle.mjs";
+import { storeTouched } from "../../gates/store.mjs";
 import { projectName } from "../paths.ts";
 import { loadState, saveState, sanitizeSteerFields, archiveRun } from "../state.ts";
 import { untracedMetSpecs } from "../specs.ts";
@@ -173,6 +174,12 @@ function noRunResult(project: string, entries: Entry[], priorCount: number): Set
  * tool and the gate can share the signature; it is used only to resolve the input
  * channel, so a refusal names the park tool instead of describing a queue.
  */
+/** A store edit owes a store measurement at every scale — see ledger-facts. */
+async function storeFact(state: AsfState, root: string) {
+  const store = await storeTouched(state.filesTouched || [], { root });
+  return store.touched;
+}
+
 export async function evaluateRun(project: string, state: AsfState, pi?: ExtensionAPI) {
   // Only a passing test that STARTED after the last source change validates it.
   const since = typeof state.lastMutationAt === "number" ? state.lastMutationAt : 0;
@@ -181,6 +188,7 @@ export async function evaluateRun(project: string, state: AsfState, pi?: Extensi
   // describe), not the directory pi happened to be started in.
   const root = measureRootFor(state);
   const untracedMet = await untracedMetSpecs(state.startedAt, root);
+  const touchedStore = await storeFact(state, root);
   // The in-process ledger is the authority; the file is a record that may be
   // stale, raced or hand-edited. max() means a counter can never go down.
   const mem = steerLedgerFor(`${project}|${state.runId || "run"}`);
@@ -199,6 +207,8 @@ export async function evaluateRun(project: string, state: AsfState, pi?: Extensi
     sourceMutated: !!state.sourceMutated,
     testRunRecorded,
     tracked: runtime.tracked,
+    // A store edit owes a store measurement at every scale (see ledger-facts).
+    storeTouched: touchedStore,
     // Where a legitimate question belongs, resolved from the tools the host reports.
     // With a ticket claimed and a park tool registered this is a work-item channel,
     // and the dangling-work steer then names the tool and the item instead of
