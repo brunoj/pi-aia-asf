@@ -45,6 +45,24 @@ discovered by the work that caused it.
   "not measured" reason when the corpus exceeds a quarter of available RAM,
   instead of risking the machine.
 
+### The store is named by its driver, not only by its shape
+
+`standardsFor("platform/modules/mongodb/mongodb.js")` returned nothing. The
+data-model route matched `models/`, `migrations/`, `prisma`, `mongoose` and `db`,
+so a document store wrapped in `modules/mongodb/mongodb.js` and
+`modules/*/store.js` — where the data model actually lives — was never pointed at
+06j. In one project that was 200 data-model edits and 232 performance edits with
+the governing standard in context zero times.
+
+- **The route names the drivers and the wrapper modules:** `mongodb`, `mongo`,
+  `store`, `persistence`, `database`, `knex`, `sequelize`, `typeorm`, `drizzle`,
+  `dynamodb`, `firestore`, `postgres`, `mysql`, `sqlite`, `table`.
+- **06k no longer matches a barrel `index.js`.** It matched `index(es)?` with no
+  boundary, so every `index.ts` in a project was told to read the performance
+  standard — the kind of false positive that teaches an agent to ignore the
+  steer. It now matches `indexes`, plus `query`, `scan`, `sort`, `lookup`, `join`.
+- **Segment-anchored:** `restore.ts` is not a store and `feedback.ts` is not a db.
+
 
 ## [0.23.0] - 2026-12-02
 

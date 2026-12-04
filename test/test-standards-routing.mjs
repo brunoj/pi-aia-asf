@@ -44,6 +44,13 @@ chk("a model routes to 06j-data-model", refs("/p/src/models/ticket.ts").includes
 chk("an http client routes to 06f-stability", refs("/p/src/client/http.ts").includes("06f-stability"));
 chk("a worker routes to 06f-stability", refs("/p/src/worker.mjs").includes("06f-stability"));
 chk("a cache routes to 06k-performance", refs("/p/src/cache.ts").includes("06k-performance"));
+// ── routing: the store is named by its driver, not only by relational shapes ──
+chk("a mongodb module routes to 06j-data-model", refs("/p/platform/modules/mongodb/mongodb.js").includes("06j-data-model"));
+chk("a store module routes to 06j-data-model", refs("/p/platform/modules/tickets/store.js").includes("06j-data-model"));
+chk("a persistence module routes to 06j-data-model", refs("/p/src/persistence/user.ts").includes("06j-data-model"));
+chk("a query module routes to 06k-performance", refs("/p/src/db/queries.ts").includes("06k-performance"));
+chk("a query module in a store dir also routes to 06j-data-model", refs("/p/src/db/queries.ts").includes("06j-data-model"));
+chk("an indexes module routes to 06k-performance", refs("/p/src/indexes.ts").includes("06k-performance"));
 chk("a .test file routes to 06g-test-design", refs("/p/src/x.test.ts").includes("06g-test-design"));
 chk("a file in test/ routes to 06g-test-design", refs("/p/test/test-x.mjs").includes("06g-test-design"));
 chk("a CI workflow routes to 07-release", refs("/p/.github/workflows/ci.yml").includes("07-release"));
@@ -55,6 +62,10 @@ chk("NEGATIVE: a plain UI component gets no domain standard", refs("/p/src/compo
 chk("NEGATIVE: 'author' is not auth", !refs("/p/src/author-card.tsx").includes("06h-security"));
 chk("NEGATIVE: 'tokenizer' is not a token", !refs("/p/src/tokenizer.ts").includes("06h-security"));
 chk("'authorization' is auth", refs("/p/src/authorization.ts").includes("06h-security"));
+chk("NEGATIVE: 'restore' is not a store", !refs("/p/src/restore.ts").includes("06j-data-model"), JSON.stringify(refs("/p/src/restore.ts")));
+chk("NEGATIVE: 'feedback' is not a db", !refs("/p/src/feedback.ts").includes("06j-data-model"), JSON.stringify(refs("/p/src/feedback.ts")));
+chk("NEGATIVE: a barrel index.js is not a performance concern", !refs("/p/src/index.js").includes("06k-performance"), JSON.stringify(refs("/p/src/index.js")));
+chk("NEGATIVE: a nested barrel index.js is not a performance concern", !refs("/p/platform/modules/agent-work/index.js").includes("06k-performance"), JSON.stringify(refs("/p/platform/modules/agent-work/index.js")));
 chk("NEGATIVE: 'modelling.md' doc is not governed", !isGovernedChange("docs/modelling.md"));
 chk("NEGATIVE: 'jobsite' is not a job", !refs("/p/src/jobsite-map.ts").includes("06f-stability"));
 chk("NEGATIVE: 'latest' is not a test file", !refs("/p/src/latest.ts").includes("06g-test-design"));
