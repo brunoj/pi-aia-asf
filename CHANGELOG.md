@@ -99,6 +99,18 @@ Six mutations, each caught: dropping index declarations (4 fails), never treatin
 a read as by-id (2), ignoring the waiver (1), removing the store branch (9), not
 reading touched files (2), never recognising a driver dependency (4).
 
+**The gate was then run against the project that motivated it, and it was wrong
+three times.** A broad file list (36,291 entries, 5,685 of them Markdown) made
+"from the" a table called `the`; a comment that said "they should be able to
+select). ... draws its boxes from it" became a table called `it`; and a SQLite
+`CREATE TABLE sessions` covered a Mongo `.collection("sessions")` that had no
+index at all. The scan now reads only source files, reads SQL only inside string
+literals (skipping comments), and keeps two sets of index names — a SQL index does
+not cover a document collection. A table-valued function (`json_each`) is not a
+table, and a primary key is an index. Against that project it now reports 0
+unindexed collections in 733 files, which is the honest answer: the collections
+are indexed, and the CPU problem is query shape, not coverage.
+
 
 ## [0.23.0] - 2026-12-02
 

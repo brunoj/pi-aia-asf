@@ -107,6 +107,46 @@ export async function run() {
   const sqlUpdate = await scan({ "src/q.ts": 'const q = "UPDATE tickets SET status = ? WHERE id = ?";' });
   chk("a SQL UPDATE is a read (it scans)", sqlUpdate.unindexed.length === 1 && sqlUpdate.unindexed[0].name === "tickets");
 
+  console.log("=== 4b. prose is not a query ===");
+  // Found by running the gate against the project that motivated it: a broad
+  // file list (36,291 entries, 5,685 of them Markdown) made "from the" a table
+  // called "the", and the report named a changelog as an unindexed collection.
+  const docs = await scan({ "CHANGELOG.md": "we moved the rows from the old table", "README.md": "see the notes from the team" });
+  chk("NEGATIVE: a markdown file is not scanned at all", docs.collections.length === 0 && docs.scanned === 0, JSON.stringify(docs.collections.map((c) => c.name)));
+  const prose = await scan({ "src/notes.ts": "// copied from the docs, see above" });
+  chk("NEGATIVE: prose in a comment is not a table", prose.collections.length === 0, JSON.stringify(prose.collections.map((c) => c.name)));
+  // The exact comment that produced a table called "it" on a real project.
+  const comment = await scan({
+    "src/notes.ts": "// granularly, so for each type they should be able to select).\n// ONE registry. The Settings card draws its boxes from it, the send filters on",
+  });
+  chk("NEGATIVE: a comment with 'select' and 'from it' is not a table", comment.collections.length === 0, JSON.stringify(comment.collections.map((c) => c.name)));
+  const noWhere = await scan({ "src/q.ts": 'const q = "SELECT * FROM users";' });
+  chk("a SQL read with no WHERE still counts", noWhere.unindexed.length === 1 && noWhere.unindexed[0].name === "users");
+  // Both found by running the gate against the project that motivated it.
+  const tvf = await scan({ "src/q.ts": 'const q = "SELECT value FROM json_each(?) WHERE key = ?";' });
+  chk("NEGATIVE: a table-valued function is not a table", tvf.collections.length === 0, JSON.stringify(tvf.collections.map((c) => c.name)));
+  const pk = await scan({
+    "db/schema.sql": "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT);",
+    "src/q.ts": 'const q = "SELECT id FROM users WHERE id = ?";',
+  });
+  chk("a primary key covers the table", pk.unindexed.length === 0, JSON.stringify(pk.unindexed.map((c) => c.name)));
+
+  console.log("=== 4c. two stores, two sets of indexes ===");
+  // Found by running the gate against the project that motivated it: a SQLite
+  // schema's `CREATE TABLE sessions` covered a Mongo `.collection("sessions")`
+  // that had no index at all, because one project-wide set of names blurred two
+  // stores into one.
+  const twoStores = await scan({
+    "db/schema.sql": "CREATE TABLE sessions (id INTEGER PRIMARY KEY);",
+    "src/mongo.js": 'db.collection("sessions").find({ user_id: u });',
+  });
+  chk("a SQL index does not cover a document collection of the same name", twoStores.unindexed.length === 1 && twoStores.unindexed[0].name === "sessions", JSON.stringify(twoStores.unindexed.map((c) => c.name)));
+  const docIndexed = await scan({
+    "db/schema.sql": "CREATE TABLE sessions (id INTEGER PRIMARY KEY);",
+    "src/mongo.js": 'db.collection("sessions").createIndex({ user_id: 1 });\ndb.collection("sessions").find({ user_id: u });',
+  });
+  chk("a document index covers the document read", docIndexed.unindexed.length === 0);
+
   console.log("=== 5. the waiver is a declaration, not a silence ===");
   const waived = await scan({
     "src/db.js": '// asf-perf-accept: the settings collection holds 12 rows and never grows\ndb.collection("settings").find({});',
