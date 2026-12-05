@@ -293,11 +293,24 @@ What crosses the boundary is the **specification**, never the check.
 
 Two of the M9 items are checked mechanically, and neither is a reading
 assignment: the health gate's `indexCoverage` metric reports every collection the
-code reads with no index declared anywhere in the project, and the completion
-gate refuses to settle a run that touched store code without a covering health
-measurement (ADR-0011). The *shape* of the index — ESR, the sort, the plan — is
-not checkable from source, which is why it stays a specification you mark `met`
-with the plan as evidence.
+code reads with no index declared anywhere in the project, and its
+`planAssertion` metric reports every collection no test asserts a plan for — the
+completion gate then refuses to settle a run that touched store code without a
+covering health measurement (ADR-0011).
+
+`planAssertion` exists because of a failure no static check can see. A store
+wrapper injected `project_id` into every query condition; the index on the hot
+collection did not contain it, so every poll walked all 1,044 pending rows of
+every project to find nothing. The collection *had* an index, so collection-level
+coverage passed, and the field that made the query slow was not in the code the
+query was written in. Only asking the database catches that, which is why the
+gate requires a test that does.
+
+What neither metric proves is the *strength* of the assertion — `expect(docs)
+.toBeLessThan(2000)` on fifty seeded rows passes and proves nothing — and that
+stays a review question. The shape of the index, ESR, and the sort are likewise
+not checkable from source, so they stay specifications you mark `met` with the
+plan as evidence.
 
 ## Anti-patterns
 

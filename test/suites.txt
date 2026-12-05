@@ -41,6 +41,7 @@ test-packaging.mjs
 test-parallel-switch.mjs
 test-perf-gates.mjs
 test-performance-gates.mjs
+test-plan-assertion.mjs
 test-preflight.mjs
 test-resume.mjs
 test-review-guards.mjs

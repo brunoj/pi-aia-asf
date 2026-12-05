@@ -23,6 +23,7 @@ export interface IndexCoverageResult {
 export interface IndexFinding {
   file: string;
   line: number;
+  rule: string;
   message: string;
 }
 export const READ_METHODS: RegExp;

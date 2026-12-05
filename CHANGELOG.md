@@ -140,6 +140,39 @@ Three mutations, each caught: removing the ESR order (1 fail), removing the
 waiver (2), replacing the access-path rule with a slogan (1).
 
 
+### A collection with no plan assertion is now a finding
+
+The gate that catches the failure no static check can see. A store wrapper
+injected `project_id` into every query condition; the index on the hot collection
+did not contain it, so every claim poll walked all 1,044 pending rows of every
+project to find nothing. The collection *had* an index, so collection-level
+coverage passed — and the field that made the query slow was not in the code the
+query was written in.
+
+- **`planAssertion`** (model level): every collection the code reads must have a
+  test that calls `explain`/`EXPLAIN` and asserts a plan field — `totalDocsExamined`,
+  `nReturned`, `IXSCAN`, `Index Scan` — or carry `asf-perf-accept: <reason>`.
+  A plan printed is not a plan asserted, and an assertion with no plan field is
+  not a plan assertion.
+- **Per collection, not "at least one".** A project with one plan test and forty
+  collections has looked at one query.
+- **No test files is an error, not a pass.** A project that reads collections and
+  asserts nothing has looked at nothing; a migration-only project that reads
+  nothing is skipped, because it has nothing to prove.
+- **One corpus pass, two questions.** The coverage and plan metrics share a
+  single index scan; scanning twice is how a gate gets slow enough that people
+  stop running it.
+- **The report says what it cannot prove:** the *strength* of the assertion.
+  `expect(docs).toBeLessThan(2000)` on fifty seeded rows passes and proves
+  nothing, and a skipped test is green.
+
+On the project that motivated it: 18 collections read with no plan assertion,
+while collection-level coverage reports 0. Six mutations, each caught: dropping
+the assertion requirement (4 fails), counting `executionStats` as a plan field
+(1), ignoring the waiver (2), ignoring `includeTests` (1), scanning source as if
+it were tests (4), and turning "no test file" into a pass (1).
+
+
 ## [0.23.0] - 2026-12-02
 
 ### Instructions that survive a compaction, and a check that is not a reading assignment

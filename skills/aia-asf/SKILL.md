@@ -263,8 +263,9 @@ reference named on it:
   scheduled tier before release, and a run that did not happen is listed as not run.
 - **Model DoD** (06j) — when the change writes to a store: the ownership declaration and
   invariant/non-effect tests are green, every collection it reads has an index (or a
-  declared cold-query waiver), the hot query's index follows ESR, and `/asf health`'
-  model and index-coverage levels pass or their findings are accepted with a reason.
+  declared cold-query waiver), a test asserts its query plan (or the query is declared
+  cold), the hot query's index follows ESR, and `/asf health`' model, index-coverage and
+  plan-assertion levels pass or their findings are accepted with a reason.
 - **Traceability (M1, large work)** — `/asf verify` validates the spec-to-code matrix:
   every `met` spec carries outcome → codePath → testFile + assertion, the file exists,
   the assertion appears in it. FAIL rows block delivery. Ingested specs from external

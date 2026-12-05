@@ -66,6 +66,8 @@ export async function run() {
 
   console.log("=== 5. the standard says who checks what ===");
   chk("it names the indexCoverage metric", /indexCoverage/.test(text));
+  chk("it names the planAssertion metric", /planAssertion/.test(text));
+  chk("SKILL.md's model DoD names the plan assertion", /a test asserts its query plan/.test(skill));
   chk("it names ADR-0011", /ADR-0011/.test(text));
   chk("it says shape is not checkable from source", /not checkable from source/i.test(text));
 
