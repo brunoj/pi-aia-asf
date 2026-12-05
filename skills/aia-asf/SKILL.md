@@ -262,8 +262,9 @@ reference named on it:
   **reported as an incomplete claim, not accepted**; the CI-cheap tier ran per commit, the
   scheduled tier before release, and a run that did not happen is listed as not run.
 - **Model DoD** (06j) — when the change writes to a store: the ownership declaration and
-  invariant/non-effect tests are green, and `/asf health`' model level passes or its
-  findings are accepted with a reason.
+  invariant/non-effect tests are green, every collection it reads has an index (or a
+  declared cold-query waiver), the hot query's index follows ESR, and `/asf health`'
+  model and index-coverage levels pass or their findings are accepted with a reason.
 - **Traceability (M1, large work)** — `/asf verify` validates the spec-to-code matrix:
   every `met` spec carries outcome → codePath → testFile + assertion, the file exists,
   the assertion appears in it. FAIL rows block delivery. Ingested specs from external
@@ -326,7 +327,7 @@ reads at most 06b + 06c; large work reads the ones its phase calls for.
 | `06g-test-design.md` | risk-based test derivation + determinism + invariant/non-effect tests (P27) | Phase 6 large (test plan) / non-trivial tests |
 | `06h-security.md` | threat model, ASVS DoD, supply chain, agent tools | Phase 4/5 large; small = one line |
 | `06i-completeness.md` | **mandatory** no stubs / no fabricated data / no invented facts + completeness DoD | before implementing and before claiming done (always) |
-| `06j-data-model.md` | **mandatory when the work writes to a store** — ownership classes, model rules M1-M8, legitimate exceptions, invariant/non-effect tests + model DoD | before implementing any store write, and before claiming done |
+| `06j-data-model.md` | **mandatory when the work writes to a store** — ownership classes, model rules M1-M9, legitimate exceptions, invariant/non-effect tests + model DoD | before implementing any store write, and before claiming done |
 | `06k-performance.md` | **the measurement contract (Rule 21), CI-cheap vs scheduled placement (Rule 22), load scenarios, gate rules (Rule 23)** — one abuse-case run shared with 06h | any numeric claim in the spec, any new query/endpoint/loop/job; Phase 7 large |
 | `07-release.md` | release workflow + **configurable release policy** (`.asf-release.json`: when/how) + test-on-publish | before publishing |
 

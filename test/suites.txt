@@ -10,6 +10,7 @@ test-code-health.mjs
 test-command-contract.mjs
 test-config-screen.mjs
 test-contract.mjs
+test-data-model-standard.mjs
 test-decisions-cite.mjs
 test-decisions-live.mjs
 test-decisions.mjs

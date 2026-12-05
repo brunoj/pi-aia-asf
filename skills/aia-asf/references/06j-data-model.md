@@ -152,6 +152,32 @@ Instrument the boundary itself: log when the enforcement context is missing, and
 alert on that pattern. Turning a silent failure mode into a noisy one is a design
 requirement, not observability polish.
 
+**M9 — Every read has an access path, and the index is what provides it.** A
+collection with no index is scanned end to end on every read. A collection with
+the *wrong* index is scanned too, and the index makes it look covered. Coverage
+is not shape: an index on `{project_id, status, created_at}` does nothing for a
+query that filters on `{project_id, email}`.
+
+- **Name the query before the index.** Write the filter, the sort and the range
+  as the code will issue them, then design the index around that shape. An index
+  chosen from the field list is a guess; an index chosen from the query is a
+  decision.
+- **ESR order.** Equality fields first, then the sort field, then the range. An
+  index supports a sort only when the query has equality on every key that
+  precedes the sort key — otherwise the sort happens in memory, and the memory
+  is bounded, so a large result set fails rather than slows.
+- **The exception is measured, not assumed.** When the range predicate is very
+  selective, range-before-sort (ERS) can beat ESR. That is a measurement, not a
+  preference: state the plan you got, not the rule you preferred.
+- **A declared cold query is legitimate.** A settings table with twelve rows
+  needs no index. Say so with `asf-perf-accept: <reason>` rather than leaving the
+  reader to guess whether the scan was considered or overlooked.
+- **The plan is the proof.** `explain("executionStats")` (MongoDB) or `EXPLAIN`
+  (SQL) showing an index scan, documents examined close to documents returned,
+  and no in-memory sort. A test that asserts the plan is the only evidence that
+  survives a change in data volume; a benchmark on an empty table proves nothing,
+  because a collection scan of zero documents is still a collection scan.
+
 ## 4. Legitimate exceptions — declared, never silent
 
 Like 06i, the rule is not "never deviate", it is "never deviate quietly". Each
@@ -235,6 +261,14 @@ an opinion, and they are the part that works against any store.
 - [ ] Identity rule stated and enforced where the business says rows cannot
       duplicate.
 - [ ] Deletion semantics decided per relationship (§M7), including restore.
+- [ ] Every collection or table the change reads has an index, or carries
+      `asf-perf-accept: <reason>` saying why the scan is acceptable.
+- [ ] Every hot query's index follows ESR — equality, then sort, then range — or
+      ERS with the measurement that justifies it; the sort is served by the
+      index, not by memory.
+- [ ] The plan is asserted in a test (`explain` / `EXPLAIN` showing an index
+      scan and no in-memory sort), or the query is declared cold with a reason.
+      A benchmark on an empty table is not evidence.
 - [ ] `/asf health` `model` level passes, or every finding is accepted with a
       reason and shown; if the level scanned nothing, that is said out loud.
 - [ ] Invariant and non-effect tests exist for the touched relationships
@@ -256,6 +290,14 @@ Keep model knowledge on this side of the boundary. The guard does not know what
 a cascade is, does not look at schemas, and must not have to — the day it
 inspects your data model is the day it stops being usable outside this factory.
 What crosses the boundary is the **specification**, never the check.
+
+Two of the M9 items are checked mechanically, and neither is a reading
+assignment: the health gate's `indexCoverage` metric reports every collection the
+code reads with no index declared anywhere in the project, and the completion
+gate refuses to settle a run that touched store code without a covering health
+measurement (ADR-0011). The *shape* of the index — ESR, the sort, the plan — is
+not checkable from source, which is why it stays a specification you mark `met`
+with the plan as evidence.
 
 ## Anti-patterns
 

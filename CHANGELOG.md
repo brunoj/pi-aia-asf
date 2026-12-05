@@ -112,6 +112,34 @@ unindexed collections in 733 files, which is the honest answer: the collections
 are indexed, and the CPU problem is query shape, not coverage.
 
 
+### The data-model standard now says what a query costs
+
+06j's DoD had nine items — ownership, cascade, rebuild-by-delete, invariants,
+identity, deletion, health, non-effect tests — and none of them mentioned an
+index. The word "index" appeared once in the whole file, about deletion
+propagating to caches. So an agent pointed at 06j by the routing steer read a
+document about who owns a row when the parent dies, and nothing about what the
+query scans. That is how a project can have perfect ownership declarations and a
+database at hundreds of percent CPU.
+
+- **M9 — every read has an access path, and the index is what provides it.**
+  Coverage is not shape: an index on `{project_id, status, created_at}` does
+  nothing for a query filtering on `{project_id, email}`.
+- **ESR, stated as an order:** equality fields first, then the sort field, then
+  the range — with the ERS exception kept as a measurement rather than a
+  preference, because a very selective range can beat it.
+- **The DoD carries it:** an index or a declared cold-query waiver, ESR or the
+  measurement that justifies ERS, and the plan asserted in a test. A benchmark on
+  an empty table is not evidence — a collection scan of zero documents is still a
+  collection scan.
+- **The standard says who checks what.** `indexCoverage` and the store rule are
+  mechanical; the *shape* of an index is not checkable from source, so it stays a
+  specification marked `met` with the plan as evidence.
+
+Three mutations, each caught: removing the ESR order (1 fail), removing the
+waiver (2), replacing the access-path rule with a slogan (1).
+
+
 ## [0.23.0] - 2026-12-02
 
 ### Instructions that survive a compaction, and a check that is not a reading assignment
