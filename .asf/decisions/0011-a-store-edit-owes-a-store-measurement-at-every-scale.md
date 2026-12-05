@@ -1,17 +1,18 @@
 ---
 id: ADR-0011
-status: accepted
+status: superseded
 title: A store edit owes a store measurement at every scale
 decision: "A run that touches store code must produce a covering health measurement with the model and index-coverage levels measured, regardless of the run's scale; a skipped level is a gap, not a pass."
 decided: 2026-12-04
 applies_to: [lib/gates/store.mjs, lib/gates/ledger-facts.mjs, lib/gates/settle.mjs, lib/code-health/index-coverage.mjs, lib/code-health/detect.mjs]
 tags: [store, performance, indexes, settlement, scale]
-from_spec: 
+from_spec: []
 user_instructed: the live MongoDB server for betamaxx is consuming hundreds of % CPU ... I was assured pi-aia-asf enforces proper database design/data model and software quality, and that this also slipped all performance tests
-plan: 
+plan: []
 origin: agent
 source: []
 supersedes: []
+superseded_by: ADR-0012
 reopens_when: "a project's store cannot be named by path or by driver, so the gate cannot tell whether a run touched one"
 enforced: true
 checks: [test/test-store-gate.mjs, test/test-index-coverage.mjs]
