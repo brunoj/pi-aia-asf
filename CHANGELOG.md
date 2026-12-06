@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.1] - 2026-12-06
+
 ### The query-discipline rule stopped firing on things that are not queries
 
 On a 200k-line project the rule reported 193 findings and 131 of them were false.
