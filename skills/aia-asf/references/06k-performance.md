@@ -329,15 +329,40 @@ plan is a finding, not a pass.
 **A11 — a query is issued once per unit of work, and it asks for what it uses.**
 
 - **N+1** — a query inside a loop over rows. Fetch the set, then filter in memory,
-  or issue one query with the set as a predicate.
-- **Repeated query** — the same predicate issued twice in one function. Cache the
-  result or restructure the call.
+  or issue one query with the set as a predicate. The loop body is the brace-matched
+  block, not a window after the header: a query that runs *after* the loop is not
+  N+1, and one loop is one finding however many queries it issues.
+- **Repeated query** — the same statement issued twice in one unit of work. A unit is
+  the innermost function inside its class: two functions are two units, and two
+  implementations of one interface are two alternatives, only one of which runs. A
+  subquery (`EXISTS (SELECT …)`, `IN (SELECT …)`) is part of one statement, not a
+  round trip of its own.
 - **`SELECT *`** — fetches every column to use some of them. Name the columns; the
   cost is I/O and the risk is a schema change silently changing the payload.
 
-Non-triggers: a loop over an already-fetched result set; a migration or seed script;
-a `SELECT *` with `LIMIT 1` on a table whose columns are all used; a declared cold
-path with `asf-perf-accept: <reason>`.
+**What makes a call a store call.** `.find(` is ambiguous: `batch.tickets.find((x) =>
+…)` is an array method and costs nothing, while `s.find("reports", { title })` is a
+round trip. The argument decides — a collection name or a filter object is a query,
+a function is a predicate over memory.
+
+**Non-triggers.** A loop over a fixed list (it is a batch not yet written); a loop
+over an already-fetched set; a migration or seed script; a `SELECT *` that returns at
+most one row — `LIMIT 1`, an equality on a key column (`id`, `*_uuid`, `*_hash`,
+`email`, `slug`, `key`, `token`, `handle`), or a single-row accessor (`.get()`,
+`.findOne()`, `.one()`, `.first()`); a `SELECT *` whose projection is irrelevant
+because it is a subquery; a declared cold path with `asf-perf-accept: <reason>`.
+
+**An `OR` defeats the key.** `WHERE id = $1 OR status = 'open'` is a scan;
+`WHERE id = $1 AND (a OR b)` is one row. The parenthesis is the difference, so the
+rule tracks depth rather than matching the word.
+
+**A rule that fires on everything gets waived wholesale.** On one 200k-line project
+the first version of this rule reported 193 findings; 131 of them were false — a
+query after the loop counted as inside it, three `EXISTS` subqueries in one constant
+read as the same query issued twice, two implementations of one interface read as a
+duplicate, and 35 one-row lookups read as projection problems. The tightened rule
+reports 62, and every remaining finding is a statement that can return many rows or
+a round trip that repeats.
 
 ## 10. Anti-patterns
 

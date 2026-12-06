@@ -5,7 +5,7 @@ set -u
 cd /home/brunoj/pi-aia-asf || exit 1
 BK=~/.cache/asf-mut/store
 mkdir -p "$BK"
-FILES="lib/code-health/query-discipline.mjs lib/code-health/entity-ownership.mjs lib/code-health/structure-fit.mjs lib/code-health/migration-safety.mjs lib/code-health/access-path-vector.mjs lib/code-health/access-path-partition.mjs lib/code-health/store-family.mjs"
+FILES="lib/code-health/query-discipline.mjs lib/code-health/entity-ownership.mjs lib/code-health/structure-fit.mjs lib/code-health/migration-safety.mjs lib/code-health/access-path-vector.mjs lib/code-health/access-path-partition.mjs lib/code-health/store-family.mjs lib/code-health/query-scope.mjs"
 for f in $FILES; do cp "$f" "$BK/"; done
 
 mutate() {
@@ -25,9 +25,9 @@ mutate M1 lib/code-health/query-discipline.mjs \
   'if (false) continue;'
 
 # A11: SELECT * with LIMIT 1 is a non-trigger.
-mutate M2 lib/code-health/query-discipline.mjs \
-  'if (/\bLIMIT\s+1\b/i.test(window) || /migration|seed/i.test(rel)) continue;' \
-  'if (/migration|seed/i.test(rel)) continue;'
+mutate M2 lib/code-health/query-scope.mjs \
+  'if (/\bLIMIT\s+1\b/i.test(stmt)) return true;' \
+  'if (false) return true;'
 
 # A12: an entity touched from three modules is a finding.
 mutate M3 lib/code-health/entity-ownership.mjs \
@@ -59,3 +59,40 @@ mutate M8 lib/code-health/store-family.mjs \
   'export const MIN_MARGIN = 2;' \
   'export const MIN_MARGIN = 0;' \
   test/test-store-families.mjs
+
+# --- A11 scope: the non-triggers that make the rule usable ---
+
+# R9: the loop body is brace-matched, not a 600-character window.
+mutate M9 lib/code-health/query-discipline.mjs \
+  'if (!QUERY_CALL_RE.test(bodyAfter(text, loop.bodyStart))) continue;' \
+  'if (!QUERY_CALL_RE.test(text.slice(loop.bodyStart, loop.bodyStart + 600))) continue;'
+
+# R10: `.find(` on an array is not a store call; the argument decides.
+mutate M10 lib/code-health/query-discipline.mjs \
+  '|\.find\s*\(\s*["'"'"'`{]|' \
+  '|\.find\s*\(|'
+
+# R11: a subquery is part of one statement, not a round trip of its own.
+mutate M11 lib/code-health/query-discipline.mjs \
+  'export const SUBQUERY_RE = /EXISTS\s*\(\s*$|IN\s*\(\s*$|=\s*\(\s*$/i;' \
+  'export const SUBQUERY_RE = /$^/i;'
+
+# R12: two implementations of one interface are two units of work.
+mutate M12 lib/code-health/query-discipline.mjs \
+  'const id = `${scopeOf(classes, q.index)}|${scopeOf(spans, q.index)}|${q.key}`;' \
+  'const id = `${scopeOf(spans, q.index)}|${q.key}`;'
+
+# R13: a one-row lookup is not a projection problem.
+mutate M13 lib/code-health/query-discipline.mjs \
+  'if (oneRow(stmt)) continue;' \
+  'if (false) continue;'
+
+# R13: a top-level OR defeats the key equality.
+mutate M14 lib/code-health/query-scope.mjs \
+  'hasTopLevelOr(where[1])' \
+  'false'
+
+# R13: a single-row accessor carries one row.
+mutate M15 lib/code-health/query-discipline.mjs \
+  'if (SINGLE_ROW_CALL_RE.test(text.slice(offset + sql.length + 1, offset + sql.length + 40))) continue;' \
+  'if (false) continue;'

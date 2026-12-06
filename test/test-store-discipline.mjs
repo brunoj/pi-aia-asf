@@ -12,6 +12,12 @@
  *   R6  a destructive migration with a declared discard is flagged → it is not.
  *   R7  a metric mismatch is missed → cosine index + `<->` is the finding.
  *   R8  a partition query without the key is missed → it is the finding.
+ *   R9  a query AFTER a loop is counted as inside it → the body is brace-matched.
+ *   R10 array.find() is a store call → the argument decides, not the method name.
+ *   R11 subqueries in one constant are "the same query twice" → they are one statement.
+ *   R12 two implementations of one interface are a repeated query → two units.
+ *   R13 a one-row lookup is a SELECT * finding → the row count decides.
+ *   R14 a comment is SQL → only string literals and .sql files are read.
  *
  * Deterministic: fixtures are strings and Maps; no clock, network or ordering.
  */
@@ -21,6 +27,7 @@ import { scanStructureFit, structureDeclarations, patternFields } from "../lib/c
 import { scanMigrationSafety, isMigration } from "../lib/code-health/migration-safety.mjs";
 import { scanVectorAccess } from "../lib/code-health/access-path-vector.mjs";
 import { scanPartitionAccess } from "../lib/code-health/access-path-partition.mjs";
+import { functionSpans, classSpans, bodyAfter, hasTopLevelOr, oneRow } from "../lib/code-health/query-scope.mjs";
 
 let pass = 0, fail = 0;
 const chk = (name, cond, detail = "") => {
@@ -46,9 +53,54 @@ export async function run() {
   chk("different predicates are not", repeatedQueryFindings("a.js", different).length === 0);
 
   console.log("=== 3. A11 — SELECT * ===");
-  chk("SELECT * is a finding", selectStarFindings("a.js", "SELECT * FROM tickets").length === 1);
-  chk("SELECT * LIMIT 1 is not", selectStarFindings("a.js", "SELECT * FROM tickets LIMIT 1").length === 0);
+  chk("SELECT * is a finding", selectStarFindings("a.js", `db.query("SELECT * FROM tickets")`).length === 1);
+  chk("SELECT * LIMIT 1 is not", selectStarFindings("a.js", `db.query("SELECT * FROM tickets LIMIT 1")`).length === 0);
   chk("a migration may copy every column", selectStarFindings("migrations/001.sql", "SELECT * FROM tickets").length === 0);
+
+  console.log("=== 3b. A11 — the scope is computed, not approximated (R9-R14) ===");
+  const afterLoop = `for (const row of rows) { total += row.n; }\nawait db.query("SELECT 1 FROM x");`;
+  chk("a query after the loop is not (R9)", nPlusOneFindings("a.js", afterLoop).length === 0);
+  const arrayFind = `batch.results.map((r) => { const t = batch.tickets.find((x) => x.id === r.id); return t; });`;
+  chk("array.find is not a store call (R10)", nPlusOneFindings("a.js", arrayFind).length === 0);
+  const collectionFind = `for (const r of rows) { await s.find("reports", { title: r.title }); }`;
+  chk("s.find(collection, filter) is a store call (R10)", nPlusOneFindings("a.js", collectionFind).length === 1);
+  const twoQueries = `for (const r of rows) { await db.query("DELETE FROM a WHERE id = $1"); await db.query("DELETE FROM b WHERE id = $1"); }`;
+  chk("one finding per loop, not per query", nPlusOneFindings("a.js", twoQueries).length === 1);
+
+  const subqueries = `const S = \`CASE WHEN EXISTS (SELECT 1 FROM te WHERE te.id = r.id AND te.kind = 'error') THEN 'high'
+    WHEN EXISTS (SELECT 1 FROM te WHERE te.id = r.id AND te.kind = 'error') THEN 'high' END\`;`;
+  chk("subqueries in one statement are not repeated (R11)", repeatedQueryFindings("a.js", subqueries).length === 0);
+  const twoFunctions = `async function a() { await db.query("SELECT id FROM t WHERE x = 1"); }\nasync function b() { await db.query("SELECT id FROM t WHERE x = 1"); }`;
+  chk("the same query in two functions is not (R12)", repeatedQueryFindings("a.js", twoFunctions).length === 0);
+  const twoClasses = `class A { q = "SELECT id FROM t WHERE x = 1"; }\nclass B { q = "SELECT id FROM t WHERE x = 1"; }`;
+  chk("two implementations of one interface are not (R12)", repeatedQueryFindings("a.js", twoClasses).length === 0);
+  const twiceOneFn = `async function a() { await db.query("SELECT id FROM t WHERE x = 1"); await db.query("SELECT id FROM t WHERE x = 1"); }`;
+  chk("twice in one function is one finding", repeatedQueryFindings("a.js", twiceOneFn).length === 1);
+  const prefix = `async function a() { await db.query("SELECT n FROM t WHERE status = 'pending'"); await db.query("SELECT n FROM t WHERE status = 'active'"); }`;
+  chk("two predicates that share a prefix are not the same query", repeatedQueryFindings("a.js", prefix).length === 0);
+
+  chk("a lookup by id is not (R13)", selectStarFindings("a.js", `db.prepare('SELECT * FROM plans WHERE id = ?').get(id)`).length === 0);
+  chk("a single-row accessor is not (R13)", selectStarFindings("a.js", `db.prepare('SELECT * FROM leases WHERE ticket_id = ?').get(t)`).length === 0);
+  chk("a key column is not (R13)", selectStarFindings("a.js", `db.prepare('SELECT * FROM sessions WHERE token_hash = ?').all(t)`).length === 0);
+  chk("an OR defeats the key (R13)", selectStarFindings("a.js", `db.prepare('SELECT * FROM plans WHERE id = ? OR status = ?').all(a, b)`).length === 1);
+  chk("a parenthesised OR does not (R13)", selectStarFindings("a.js", `db.prepare('SELECT * FROM t WHERE token_hash = ? AND (a IS NULL OR b > ?)').get(a, b)`).length === 0);
+  chk("a subquery projection is not", selectStarFindings("a.js", `db.prepare('SELECT id FROM t WHERE EXISTS (SELECT * FROM u WHERE u.id = t.id)').all()`).length === 0);
+  chk("a list read is", selectStarFindings("a.js", `db.prepare('SELECT * FROM reports ORDER BY created_at DESC').all()`).length === 1);
+  chk("a comment is not SQL (R14)", selectStarFindings("a.js", `// SELECT * FROM tickets\nconst x = 1;`).length === 0);
+
+  console.log("=== 3c. the scope helpers ===");
+  chk("a method with a return type is a span", functionSpans(`class A { async m(): Promise<void> { return; } }`).length === 1);
+  chk("an if block is not a span", functionSpans(`if (x) { y(); }`).length === 0);
+  chk("two classes are two spans", classSpans(`class A { m() {} } class B { m() {} }`).length === 2);
+  const loopText = `for (const r of rows) { a(); }`;
+  chk("a loop body is brace-matched", bodyAfter(loopText, loopText.indexOf(")") + 1).trim() === "a();");
+  const exprText = `rows.forEach(r => this.q(r));`;
+  chk("an expression body stops at the semicolon", bodyAfter(exprText, exprText.indexOf("(") + 1).includes("this.q(r)"));
+  chk("a top-level OR is a disjunction", hasTopLevelOr("id = $1 OR status = 'x'") === true);
+  chk("a parenthesised OR is not", hasTopLevelOr("id = $1 AND (a OR b)") === false);
+  chk("oneRow reads LIMIT 1", oneRow("SELECT * FROM t LIMIT 1") === true);
+  chk("oneRow reads a key equality", oneRow("SELECT * FROM t WHERE t.id = $1") === true);
+  chk("oneRow refuses a non-key equality", oneRow("SELECT * FROM t WHERE status = $1") === false);
 
   console.log("=== 4. A12 — entity ownership (R3, R4) ===");
   const three = new Map([

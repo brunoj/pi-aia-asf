@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The query-discipline rule stopped firing on things that are not queries
+
+On a 200k-line project the rule reported 193 findings and 131 of them were false.
+That is the failure mode a rule cannot recover from: a finding list nobody trusts is
+a finding list everybody waives, and the waiver is what the report carries.
+
+- **The loop body is brace-matched, not a 600-character window.** 30 of 68 N+1
+  findings were queries that ran *after* the loop. One loop is now one finding,
+  however many queries it issues.
+- **`.find(` is not a store call.** `batch.tickets.find((x) => …)` is an array
+  method; `s.find("reports", { title })` is a round trip. The argument decides — a
+  collection name or a filter object is a query, a function is a predicate over
+  memory.
+- **A subquery is part of one statement.** Three `EXISTS (SELECT 1 …)` clauses in one
+  constant read as "the same query issued twice". They are one statement.
+- **A unit of work is (class, function).** Two functions are two units, and two
+  implementations of one interface are two alternatives — only one of them runs.
+- **A one-row lookup is not a projection problem.** 35 of 74 `SELECT *` findings were
+  `WHERE id = $1`. The cost of `SELECT *` scales with the row count, so the rule now
+  exempts `LIMIT 1`, an equality on a key column, and a single-row accessor
+  (`.get()`, `.findOne()`, `.one()`, `.first()`). An `OR` defeats the key —
+  `WHERE id = $1 OR status = 'open'` is a scan, `WHERE id = $1 AND (a OR b)` is one
+  row, and the parenthesis is the difference.
+- **SQL is read where it can live.** Only inside a string literal or a `.sql` file,
+  so a comment is not a query.
+
+`lib/code-health/query-scope.mjs` computes the scope — function spans, class spans,
+brace-matched bodies, statement boundaries — instead of approximating it with a
+character window. 193 findings become 62, and the 62 are statements that can return
+many rows or round trips that repeat. 26 new checks in `test-store-discipline.mjs`
+(68 total) and seven new mutations in `scripts/mutate-store.sh` (15 total).
+
 ## [0.24.0] - 2026-12-06
 
 ### A store is classified by how it is accessed, never by what it is
