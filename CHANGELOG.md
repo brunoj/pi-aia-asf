@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-06
+
 ### A store is classified by how it is accessed, never by what it is
 
 The betamaxx incident was diagnosed as a missing index and it was not one: the
@@ -218,7 +220,6 @@ while collection-level coverage reports 0. Six mutations, each caught: dropping
 the assertion requirement (4 fails), counting `executionStats` as a plan field
 (1), ignoring the waiver (2), ignoring `includeTests` (1), scanning source as if
 it were tests (4), and turning "no test file" into a pass (1).
-
 
 ## [0.23.0] - 2026-12-02
 
