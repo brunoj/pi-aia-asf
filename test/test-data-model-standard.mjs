@@ -73,7 +73,10 @@ export async function run() {
 
   console.log("=== 6. the index agrees with the file ===");
   chk("SKILL.md lists M1-M9", /M1-M9/.test(skill));
-  chk("SKILL.md's model DoD names the index", /every collection it reads has an index/.test(skill));
+  chk("SKILL.md's model DoD names the index", /every entity it reads has an index/.test(skill));
+  chk("SKILL.md's model DoD names the access model", /access model is declared/.test(skill));
+  chk("SKILL.md's model DoD names the structure decision", /recorded structure decision/.test(skill));
+  chk("SKILL.md's model DoD names the migration shape", /expand-migrate-contract/.test(skill));
 
   console.log(`\n${pass} passed, ${fail} failed`);
   return fail === 0;

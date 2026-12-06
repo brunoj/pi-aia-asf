@@ -274,6 +274,71 @@ checking anything fails the suite instead of reporting green.
   cited in both 06h and here; `/asf gates` output included in the delivery
   report.
 
+## 11. Access-path invariants
+
+These are the invariants the store gate checks. Each one is a behaviour of the
+access path, not a rule about a product: the same invariant is the ESR rule in a
+document store and the composite-index rule in a relational one, because both are
+"the leading key is the one you filter by".
+
+**A1 — every read is bounded.** A read names what it wants. A read with no
+predicate, or a loop that issues one query per row, is a full scan of an entity that
+grows. Non-trigger: a read of a bounded set (a config table, a lookup of one row by
+primary key), a loop over an already-fetched result set, a declared cold query with
+`asf-perf-accept: <reason>`.
+
+**A2 — the index leads with the equality predicate, then the sort, then the
+range.** In a document store that is ESR; in a relational store it is the column
+order of a composite index. A range before a sort cannot use the index for the
+sort. Non-trigger: a single-field index on a single-field predicate; a query whose
+sort is served by the same index prefix.
+
+**A3 — the field the store injects into every predicate leads the index.** A store
+that adds `project_id` to every condition has made `project_id` the leading key of
+every query, whether or not the code says so. An index that starts with `status`
+is correct for the code written and wrong for the query sent. This is the invariant
+that a static scan can only *declare*: the proof is the query plan (M9).
+Non-trigger: a store with no scope injection; a collection read only by `_id`.
+
+**A4 — a similarity query uses the metric its index was built with.** An index built
+for cosine distance does not serve an L2 query — the planner falls back to a scan,
+or returns the wrong neighbours. Non-trigger: an exact search over a small set, a
+declared cold query.
+
+**A5 — the embedding dimension matches the column, and the filter is in the index.**
+A vector column declared 1536 does not accept 3072. A similarity query filtered by
+`tenant_id` needs `tenant_id` in the index, or the filter is applied after the
+approximate search and the result is neither fast nor correct.
+
+**A6 — a partitioned store is queried by partition key, and the time range is the
+clustering key.** `ALLOW FILTERING` is a scan of every partition, and a time-series
+read with no time bound is a scan of the whole retention window. Non-trigger: an
+admin query over a bounded set, a declared cold query.
+
+**A9 — a hot path is measured, not assumed.** The store gate reads the plan
+(`explain("executionStats")`, `EXPLAIN ANALYZE`) and asserts documents examined ≈
+documents returned, an index scan rather than a collection scan, and no in-memory
+sort. A benchmark on an empty table proves nothing.
+
+**A10 — the plan is asserted in a test, per collection.** One plan test and forty
+collections is one query looked at. A project that reads a collection and asserts no
+plan is a finding, not a pass.
+
+## 12. Query discipline
+
+**A11 — a query is issued once per unit of work, and it asks for what it uses.**
+
+- **N+1** — a query inside a loop over rows. Fetch the set, then filter in memory,
+  or issue one query with the set as a predicate.
+- **Repeated query** — the same predicate issued twice in one function. Cache the
+  result or restructure the call.
+- **`SELECT *`** — fetches every column to use some of them. Name the columns; the
+  cost is I/O and the risk is a schema change silently changing the payload.
+
+Non-triggers: a loop over an already-fetched result set; a migration or seed script;
+a `SELECT *` with `LIMIT 1` on a table whose columns are all used; a declared cold
+path with `asf-perf-accept: <reason>`.
+
 ## 10. Anti-patterns
 
 - **A single measurement presented as a fact.** Sample of one from an

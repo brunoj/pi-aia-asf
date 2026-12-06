@@ -312,6 +312,96 @@ stays a review question. The shape of the index, ESR, and the sort are likewise
 not checkable from source, so they stay specifications you mark `met` with the
 plan as evidence.
 
+## 8. Access models — the eight families
+
+A store family is an **access model**, not a product. MongoDB, DynamoDB and
+Firestore are the same family because they all retrieve by predicate over a field
+map with no declared schema. Postgres, MySQL and SQLite are the same family
+because they retrieve by predicate over declared columns with constraints. Qdrant,
+pgvector and Milvus are the same family because they retrieve by similarity to an
+embedding through an approximate index with a metric and a dimension.
+
+| Family | Retrieval is by | The model defect it can have |
+|---|---|---|
+| document | predicate over a field map | an orphaned derived copy; a key that omits the scope field |
+| relational | predicate over declared columns | a missing FK index; a cascade over human-authored state |
+| vector | similarity to an embedding | an embedding whose source row was deleted; a metric that does not match the index |
+| key-value | exact key | a cache entry with no TTL and no invalidation path |
+| wide-column | partition key + clustering key | a query that scans every partition |
+| search | term match over analysed text | an index document that outlives its source row |
+| graph | traversal from a node | a dangling edge after its node is deleted |
+| time-series | time range | retention that is an ops setting instead of a model decision |
+
+**A7 — every derived copy has an owner and a deletion path.** An embedding, a
+search document, a cache entry, a graph edge, a materialised view: anything derived
+from a source record names its owner and the event that removes it. In a store with
+no cascades, the deletion path *is* the cascade decision — there is no constraint to
+carry it, so the code carries it or nothing does.
+
+**A8 — no rebuild-by-delete over state that has identity.** This is M3, unchanged,
+and it applies to every family: deleting and re-inserting to refresh destroys
+identity and any state attached to it. Upsert on a stable identity instead.
+
+### The store declaration
+
+`.asf/store.json` states what behaviour cannot show:
+
+```json
+{ "stores": [
+  { "name": "primary", "family": "document", "scopeField": "project_id",
+    "hot": ["agent_work_queue"], "cold": ["settings"] },
+  { "name": "vectors", "family": "vector", "dimension": 1536, "metric": "cosine",
+    "filterFields": ["tenant_id"] }
+] }
+```
+
+The declaration supplies intent — the injected scope field, what is hot, the
+embedding dimension. It never overrides behaviour: a declaration that says
+`document` for a file whose queries are SQL is a contradiction the gate reports,
+not a fact it obeys. An undeclared store is reported as `undeclared`, never guessed
+at (ADR-0013).
+
+## 9. Structures and evolution
+
+**A12 — one module owns an entity's access.** An entity read and written from many
+modules cannot be reshaped safely: nobody can see all the callers, so every
+migration is a guess. Domain logic does not speak a driver's API, and a query does
+not live in a route or a UI handler. A migration or a seed script is not a caller.
+
+**A13 — the structure matches the access pattern, and re-tooling is triggered.**
+Normalised or denormalised, embedded or referenced, materialised or computed: the
+shape is a decision made for a named access pattern, and it is revisited when that
+pattern changes. Record it where the entity lives:
+
+```
+// asf-structure: tickets = normalised; pattern: read by project_id, order by created_at
+// asf-structure: events = append-only; pattern: scan by time
+```
+
+A declared pattern whose fields no query reads is the re-tooling trigger: the shape
+outlived the access pattern it was chosen for. That is not a style question — it is
+how a structure that was correct when written becomes the reason a database
+saturates a CPU eighteen months later.
+
+**A14 — a migration is expand, migrate, contract, and it declares what happens to
+existing data.**
+
+1. **Expand** — add the new shape; write both.
+2. **Migrate** — backfill, verify.
+3. **Contract** — remove the old shape only after no code reads it.
+
+A migration is idempotent (`IF NOT EXISTS`), reversible or carries a declared
+rollback, and every shape change says what happens to the rows that already exist:
+
+```
+-- asf-migration: backfill tickets.owner_id from org_members
+-- asf-migration: rollback drop the column; the backfill is idempotent
+-- asf-migration: discard legacy_status was never populated
+```
+
+A migration that cannot be re-run, cannot be undone, and does not say where the old
+data went is three findings, not one.
+
 ## Anti-patterns
 
 - **The instance that inherited its parent's lifecycle** — a fact about a

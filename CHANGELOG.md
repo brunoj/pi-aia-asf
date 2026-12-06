@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A store is classified by how it is accessed, never by what it is
+
+The betamaxx incident was diagnosed as a missing index and it was not one: the
+collection had an index, and the index did not contain the field the store injected
+into every predicate. A gate built as a list of product rules would have had a
+MongoDB rule, and that rule would have been "does the collection have an index" —
+which is the check that passed while the database saturated a CPU. So the rules are
+behavioural invariants over access paths, keyed by access model, and no rule source
+names a product (ADR-0013).
+
+- **Eight families, one set of invariants.** Document, relational, vector,
+  key-value, wide-column, search, graph, time-series. A file is classified by what
+  it does — the query grammar it sends, the shape of its index declarations, the
+  shape of its predicates — and a driver name is a hint with weight, never the
+  classifier. A file that imports a document driver and sends SQL is relational,
+  and the gate says so.
+- **Ambiguity is an answer.** A store-ish file whose evidence does not decide is
+  reported `undeclared`, never guessed at. A one-point lead between two families is
+  still ambiguous.
+- **A3 is the incident as a rule.** A store that injects a field into every
+  predicate has made that field the leading key of every query. The index that
+  starts with `status` is correct for the code written and wrong for the query sent,
+  and no static scan can see it — so the rule is a declaration plus the plan
+  assertion, not a call-site inference.
+- **Nine store metrics, one corpus read.** `asf-family`, `asf-path`, `asf-query`,
+  `asf-owner`, `asf-structure`, `asf-migration` join the model, index-coverage and
+  plan-assertion levels; all nine share one pass over the files and one index scan,
+  so the gate stays fast enough to run on every settle.
+- **Query discipline (A11).** N+1, the same predicate issued twice, and `SELECT *`
+  are findings — with non-triggers: a loop over an already-fetched set, a seed
+  script, `LIMIT 1`.
+- **Structures and evolution (A12-A14).** One module owns an entity's access; the
+  structure is a decision recorded for a named access pattern, and a declared
+  pattern no query reads is the re-tooling trigger; a migration is expand, migrate,
+  contract — idempotent, reversible or with a declared rollback, and it says what
+  happens to the rows that already exist.
+- **SQL is read where it can live.** Only inside a string literal or a `.sql` file.
+  Scanning the raw text made a comment that said "a marker from a build this tree
+  cannot back" a table called `a`.
+- **A schema file is not a migration.** Only `migrations/` and version-prefixed
+  files are migrations; `schema.sql` is applied once by a tool, not re-run.
+- **The plan metric can see tests.** The corpus carries test files, because the
+  plan metric asks what the tests assert — and a corpus without them made it report
+  "no test file found" on every project. Each scanner filters for what it needs.
+- **06j §8-9 and 06k §11-12** state the invariants once, and the model DoD names
+  all nine levels. ADR-0013 and ADR-0014 record the two decisions.
+
 ### A process that writes temp files owns their removal
 
 The suite leaked 13,006 temp dirs into `/tmp` and filled it; a full `/tmp` fails an

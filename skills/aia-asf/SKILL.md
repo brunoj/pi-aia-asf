@@ -261,11 +261,16 @@ reference named on it:
 - **Performance DoD** (06k) — every numeric claim carries its measurement contract or is
   **reported as an incomplete claim, not accepted**; the CI-cheap tier ran per commit, the
   scheduled tier before release, and a run that did not happen is listed as not run.
-- **Model DoD** (06j) — when the change writes to a store: the ownership declaration and
-  invariant/non-effect tests are green, every collection it reads has an index (or a
-  declared cold-query waiver), a test asserts its query plan (or the query is declared
-  cold), the hot query's index follows ESR, and `/asf health`' model, index-coverage and
-  plan-assertion levels pass or their findings are accepted with a reason.
+- **Model DoD** (06j) — when the change touches a store: the ownership declaration and
+  invariant/non-effect tests are green; every entity it reads has an index (or a declared
+  cold-query waiver); a test asserts its query plan (or the query is declared cold); the
+  hot query's index leads with the equality predicate, then the sort, then the range; the
+  store's access model is declared in `.asf/store.json` or unambiguous in the code; the
+  entity has one owning module and a recorded structure decision; and a migration is
+  expand-migrate-contract, idempotent, and says what happens to existing rows. `/asf
+  health`' model, index-coverage, plan-assertion, store-family, access-path, query,
+  ownership, structure and migration levels pass, or their findings are accepted with a
+  reason.
 - **Traceability (M1, large work)** — `/asf verify` validates the spec-to-code matrix:
   every `met` spec carries outcome → codePath → testFile + assertion, the file exists,
   the assertion appears in it. FAIL rows block delivery. Ingested specs from external
@@ -328,8 +333,8 @@ reads at most 06b + 06c; large work reads the ones its phase calls for.
 | `06g-test-design.md` | risk-based test derivation + determinism + invariant/non-effect tests (P27) | Phase 6 large (test plan) / non-trivial tests |
 | `06h-security.md` | threat model, ASVS DoD, supply chain, agent tools | Phase 4/5 large; small = one line |
 | `06i-completeness.md` | **mandatory** no stubs / no fabricated data / no invented facts + completeness DoD | before implementing and before claiming done (always) |
-| `06j-data-model.md` | **mandatory when the work writes to a store** — ownership classes, model rules M1-M9, legitimate exceptions, invariant/non-effect tests + model DoD | before implementing any store write, and before claiming done |
-| `06k-performance.md` | **the measurement contract (Rule 21), CI-cheap vs scheduled placement (Rule 22), load scenarios, gate rules (Rule 23)** — one abuse-case run shared with 06h | any numeric claim in the spec, any new query/endpoint/loop/job; Phase 7 large |
+| `06j-data-model.md` | **mandatory when the work touches a store** — ownership classes, model rules M1-M9, the eight access models (A7/A8), structures and evolution (A12-A14), legitimate exceptions, invariant/non-effect tests + model DoD | before implementing any store read or write, and before claiming done |
+| `06k-performance.md` | **the measurement contract (Rule 21), CI-cheap vs scheduled placement (Rule 22), load scenarios, gate rules (Rule 23), access-path invariants A1-A6/A9/A10 and query discipline A11** — one abuse-case run shared with 06h | any numeric claim in the spec, any new query/endpoint/loop/job; Phase 7 large |
 | `07-release.md` | release workflow + **configurable release policy** (`.asf-release.json`: when/how) + test-on-publish | before publishing |
 
 ## ASF self-modification policy (P22)

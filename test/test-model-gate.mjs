@@ -40,7 +40,7 @@ const flat = (s) => s.replace(/\s+/g, ' ');
 // The incident, in the shape it had: a child row with its own owner and
 // human-authored state, CASCADE'd to a template row.
 const INCIDENT = `
-CREATE TABLE org_action_items (id SERIAL PRIMARY KEY, org_id INT, question_id INT, title TEXT, completed_at TIMESTAMPTZ);
+CREATE TABLE IF NOT EXISTS org_action_items (id SERIAL PRIMARY KEY, org_id INT, question_id INT, title TEXT, completed_at TIMESTAMPTZ);
 ALTER TABLE org_action_items
   ADD CONSTRAINT fk_item_question FOREIGN KEY (question_id)
   REFERENCES checklist_questions (id) ON DELETE CASCADE;
