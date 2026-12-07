@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.4] - 2026-12-07
+
 ### The store audit was the store's; the same shape was everywhere else
 
 The audit that says "no gaps" covered eight store metrics. The rest of the library
