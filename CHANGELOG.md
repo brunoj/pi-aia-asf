@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.3] - 2026-12-07
+
 ### Ten of the twenty DoD items named a gate that does not exist
 
 The delivery report prints "enforced by: clean-room-release", "enforced by:
