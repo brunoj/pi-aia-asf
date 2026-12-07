@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.5] - 2026-12-07
+
 ### A parameter's default lived in two places and agreed by coincidence
 
 `PARAMS` documents `gate.falsePositiveBudget` as 0.05 and `gate.blocksPerRunBudget`
