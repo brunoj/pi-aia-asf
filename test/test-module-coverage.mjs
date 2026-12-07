@@ -144,6 +144,26 @@ export async function run() {
     chk("and the table is not empty", Object.keys(PARAMS).length > 10, String(Object.keys(PARAMS).length));
   }
 
+  console.log("=== 6. every handler the extension registers is wired, and its event is fired ===");
+  {
+    // The shape the code comments describe twice: "a mechanism that existed and
+    // nothing invoked". A `register*` export nobody calls is a handler that never
+    // runs, and an event no test fires is a handler no test has driven.
+    const entry = fs.readFileSync(path.join(ROOT, "index.ts"), "utf8");
+    const extFiles = walk(path.join(ROOT, "lib", "extension")).filter((f) => f.endsWith(".ts"));
+    const unwired = [];
+    const events = new Set();
+    for (const file of extFiles) {
+      const text = fs.readFileSync(file, "utf8");
+      for (const m of text.matchAll(/export function (register\w+)/g)) if (!entry.includes(m[1])) unwired.push(`${path.basename(file)}: ${m[1]}`);
+      for (const m of text.matchAll(/\.on\(\s*"([a-z_]+)"/g)) events.add(m[1]);
+    }
+    chk("every register* export is called by index.ts", unwired.length === 0, unwired.join(" | "));
+    chk("the extension subscribes to events", events.size > 0, String(events.size));
+    const unfired = [...events].filter((e) => !new RegExp(`"${e}"`).test(testText));
+    chk("every subscribed event is fired by a test", unfired.length === 0, unfired.join(","));
+  }
+
   console.log(`\n${pass} passed, ${fail} failed`);
   return fail === 0;
 }

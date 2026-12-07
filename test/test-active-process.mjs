@@ -134,6 +134,21 @@ export async function run({ events, invokeCommand, loadTs }) {
     chk("an untested change cannot settle silently", !!gate && r1.continue === true, JSON.stringify(r1)?.slice(0, 100));
     chk("the steer says a passing test run is missing", /no passing test run/.test(gate?.content || ""));
     chk("the run card was delivered with the first boundary", (r1?.entries || []).some((e) => e.customType === "asf-run-card"));
+
+    // The card has a second delivery path: `before_agent_start` injects it when the
+    // boundary did not. It was registered and never fired by a test, so a card that
+    // stopped being delivered there would have gone unnoticed.
+    const start = async () => {
+      let out;
+      for (const fn of on("before_agent_start")) out = (await fn({})) || out;
+      return out;
+    };
+    // A compaction re-arms the card, which is the path that matters: after a
+    // compaction the run card is gone from context and this is what puts it back.
+    for (const fn of on("session_compact")) await fn({});
+    const card = await start();
+    chk("before_agent_start delivers a card re-armed by a compaction", card?.message?.customType === "asf-run-card", JSON.stringify(card)?.slice(0, 120));
+    chk("NEGATIVE: the card is delivered once, not on every start", (await start()) === undefined);
     chk("NEGATIVE: the small floor does NOT demand /asf health", !/asf health/.test(gate?.content || ""));
 
     // a lint is not a test

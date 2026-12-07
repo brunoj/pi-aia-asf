@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A handler registered and never fired by a test
+
+`before_agent_start` is the path that puts the run card back after a compaction —
+the corpus has 1,588 compactions and 18 library reads near one, so this is the
+mechanism that keeps the instructions in context. It was registered, and no test
+fired it.
+
+- **`test-active-process.mjs` fires it.** A compaction re-arms the card, the next
+  agent start delivers it, and the start after that returns nothing — the card is
+  delivered once, not on every start.
+- **`test-module-coverage.mjs` asserts the wiring.** Every `register*` export is
+  called by `index.ts`, and every event the extension subscribes to is fired by a
+  test. A handler nobody calls and an event nobody fires are the same defect the
+  code comments describe twice: a mechanism that existed and nothing invoked.
+
 ## [0.24.5] - 2026-12-07
 
 ### A parameter's default lived in two places and agreed by coincidence
