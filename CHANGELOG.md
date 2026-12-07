@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.2] - 2026-12-07
+
 ### The audit that says "no gaps" was itself the gap
 
 Every run found a new hole in the store surface, and each hole was found by hand.
