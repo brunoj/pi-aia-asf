@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Ten of the twenty DoD items named a gate that does not exist
+
+The delivery report prints "enforced by: clean-room-release", "enforced by:
+trace-gate", "enforced by: independent-reviewer-gate". None of those names appears
+anywhere in the code. A reader had no way to tell which of the twenty claims were
+real, so the report overstated the harness by half and the honest items were worth
+less for it.
+
+- **Every item now declares a `kind`.** `rule` is a write-time blocker and the name
+  must be a rule the gate source defines; `settle` is the completion gate and the
+  item carries the regex of the gap it produces; `none` means nothing blocks and the
+  item is attested. `test-dod-checks.mjs` asserts all three, and drives the gate to
+  prove each `settle` gap is really produced.
+- **`ACCEPTANCE_FIELDS` is read, not just exported.** The four ways a decision earns
+  `accepted` were listed in a constant and hardcoded again in the check beside it.
+- **`checkPromotion`/`checkDemotion` are driven, not described.** Their only test was
+  the string "checkPromotion is defined and called". The ladder underneath was tested;
+  the wrapper that decides when to call it was not. `test-gate-authority.mjs` drives
+  both through the real handler, with the dependencies passed explicitly because jiti
+  gives every import its own module instance.
+- **The leak detector no longer blames this run for another user's temp file.** It
+  counted every `asf-*` entry that appeared during the run; this machine has a second
+  account whose pi install writes `asf-eslint-<pid>-<rand>.mjs` into the shared /tmp,
+  and a full suite failed on a file no fix in this repo could remove. The temp-hygiene
+  rule is "clean only what you created", so the check is the same rule. `test-leaks.mjs`
+  tests it, including the foreign-owner case.
+- **`scratch.sweep` reports a failed removal** instead of swallowing it — a silent
+  catch in a cleanup path is how a leak becomes invisible.
+- **Three suites could not report a verdict.** `test-baseline-tool`,
+  `test-code-health` and `test-loop-exits` printed their counts and exited 1 on
+  failure, but exported no marker, so the runner warned it could not tell. A suite the
+  runner cannot read is a suite that can fail silently.
+- **Three `.d.mts` files omitted exports** (`TEST_PATH_RE`, `REPEAT_LIMIT`,
+  `MAX_RUN_STEERS`, `isSubsetCommand`, `trailingStep`). The typecheck passed because
+  nothing imported the missing names, so the declaration claimed to describe a module
+  and did not. `test-typecheck.mjs` now compares every `.d.mts` against its `.mjs`.
+- **`bypass-requested` is tested.** Invoking `asf-approve` records friction, not
+  evidence that the gate is wrong — and the recording had no test at all.
+
 ## [0.24.2] - 2026-12-07
 
 ### The audit that says "no gaps" was itself the gap

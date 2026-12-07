@@ -13,6 +13,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { sessionFacts } from "../lib/gates/ledger-facts.mjs";
+import { decideSettlement } from "../lib/gates/settle.mjs";
 import { createLedger } from "../lib/gates/ledger.mjs";
 import { createAuthority } from "../lib/gates/authority.mjs";
 import {
@@ -318,6 +320,40 @@ section("12. every item carries a check, and every check is reachable");
 }
 
 // ---------------------------------------------------------------------------
+section("13. 'enforced by' names something that exists");
+// ---------------------------------------------------------------------------
+{
+  // Ten items used to name a gate that exists nowhere in the code
+  // (`clean-room-release`, `trace-gate`, `independent-reviewer-gate`, …). A report
+  // that says "enforced by X" when X was never implemented overstates the harness,
+  // and the reader has no way to tell which of the twenty claims are real.
+  const gateSource = ["lib/gates/blockers.mjs", "lib/gates/subset-gate.mjs", "lib/gates/refusals.mjs", "lib/gates/settle.mjs", "lib/gates/ledger-facts.mjs"]
+    .map((f) => fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8")).join("\n");
+  const ruleNames = new Set([...gateSource.matchAll(/rule: "([a-z-]+)"/g)].map((m) => m[1]));
+
+  chk("every item declares a kind", DOD_ITEMS.every((i) => ["rule", "settle", "none"].includes(i.kind)));
+  const badRule = DOD_ITEMS.filter((i) => i.kind === "rule" && !ruleNames.has(i.enforcedBy));
+  chk("every rule-enforced item names a rule the gate source defines", badRule.length === 0, badRule.map((i) => `${i.id}:${i.enforcedBy}`).join(","));
+  const badSettle = DOD_ITEMS.filter((i) => i.kind === "settle" && !(i.gapRe instanceof RegExp));
+  chk("every settle-enforced item names the gap it is enforced by", badSettle.length === 0, badSettle.map((i) => i.id).join(","));
+  const badNone = DOD_ITEMS.filter((i) => i.kind === "none" && i.enforcedBy !== "none" && i.enforcedBy !== "this report");
+  chk("an unenforced item says none, not a gate name", badNone.length === 0, badNone.map((i) => `${i.id}:${i.enforcedBy}`).join(","));
+
+  // The settle claims are behavioural: the gate must actually produce the gap.
+  const empty = createLedger();
+  // The artifact item is enforced by a release ASF watched fail, so the ledger has
+  // to carry one: an empty ledger has no clean-room entry and that is not a gap.
+  empty.append({ kind: "clean-room", result: "fail", package: "pi-aia-asf", command: "npm i -g pi-aia-asf", root: ROOT });
+  const gaps = [
+    ...sessionFacts(empty, { scale: "standard", root: ROOT, storeTouched: true }).missing,
+    ...decideSettlement(empty, { scale: "standard", root: ROOT, webTouched: true, storeTouched: true, sourceMutated: true, testRunRecorded: false, untracedMet: ["spc-1"] }).missing,
+  ];
+  const settleItems = DOD_ITEMS.filter((i) => i.kind === "settle");
+  const unmatched = settleItems.filter((i) => !gaps.some((g) => i.gapRe.test(g)));
+  chk("every settle-enforced item's gap is produced by the gate", unmatched.length === 0, unmatched.map((i) => `${i.id}:${i.gapRe}`).join(" | "));
+}
+
+// ---------------------------------------------------------------------------
 section("13. the rendered counts match the rendered marks");
 // ---------------------------------------------------------------------------
 {
@@ -499,6 +535,10 @@ section("18. a gate that never ran is not a gate that passed");
     !/lastSettleDecision \|\| \{ missing: \[\] \}/.test(src));
   chk("it passes null so the renderer can tell the difference", /lastSettleDecision \|\| null/.test(src));
 }
+
+// The runner reads the verdict from the process, not from stdout: a suite that
+// prints "116/116 passed" and exits 0 is green, and one that exits 1 is not.
+export const selfReports = true;
 
 console.log(`\n${pass}/${pass + fail} passed`);
 if (fail) process.exit(1);

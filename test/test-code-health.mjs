@@ -536,3 +536,6 @@ if (failed.length > 0) {
   for (const f of failed) console.log(`  - ${f.name}`);
   process.exit(1);
 }
+
+// The runner reads the verdict from the process, not from stdout.
+export const selfReports = true;

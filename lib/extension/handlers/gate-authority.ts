@@ -31,17 +31,23 @@ function appendTransition(pi: ExtensionAPI, data: unknown): void {
  * something — promotion proves power, not quiet, because a gate that never fires looks
  * exactly like a gate that works.
  */
-export function checkPromotion(pi: ExtensionAPI, gate: string): void {
-  const s = gateStats[gate];
+export function checkPromotion(pi: ExtensionAPI, gate: string, deps: { stats?: typeof gateStats; authority?: typeof authority } = {}): void {
+  // The dependencies are explicit so the ladder can be driven by a test. jiti hands
+  // every import its own module instance, so a suite cannot populate the handler's
+  // `gateStats` from outside — and a function whose only test is a source-text
+  // assertion is a function nobody has run.
+  const stats = deps.stats || gateStats;
+  const auth = deps.authority || authority;
+  const s = stats[gate];
   if (!s) return;
-  const e = authority.eligibility(gate, {
+  const e = auth.eligibility(gate, {
     cleanRuns: Math.max(0, s.verdicts - s.fired),
     caughtCases: s.fired,
     falsePositives: s.confirmedFalse,
     verdicts: s.verdicts,
   });
   if (!e.promote) return;
-  const t = authority.transition({
+  const t = auth.transition({
     gate,
     to: "active",
     reason: `earned: ${s.verdicts} verdicts, ${s.fired} caught, ${s.confirmedFalse} confirmed false`,
@@ -51,10 +57,17 @@ export function checkPromotion(pi: ExtensionAPI, gate: string): void {
 }
 
 /** P45: a gate that blocks repeatedly in one run is interrupting, not guarding. */
-export function checkDemotion(pi: ExtensionAPI, gate: string, config: Record<string, unknown>): void {
-  const s = (gateStats[gate] ||= { verdicts: 0, fired: 0, examinedNothing: 0, confirmedFalse: 0, blocks: 0 });
+export function checkDemotion(
+  pi: ExtensionAPI,
+  gate: string,
+  opts: { config?: Record<string, unknown>; stats?: typeof gateStats; authority?: typeof authority } = {},
+): void {
+  const config = opts.config || {};
+  const stats = opts.stats || gateStats;
+  const auth = opts.authority || authority;
+  const s = (stats[gate] ||= { verdicts: 0, fired: 0, examinedNothing: 0, confirmedFalse: 0, blocks: 0 });
   s.blocks++;
-  const check = authority.checkBudget(gate, {
+  const check = auth.checkBudget(gate, {
     blocksThisRun: s.blocks,
     verdicts: s.verdicts,
     falsePositives: s.confirmedFalse,

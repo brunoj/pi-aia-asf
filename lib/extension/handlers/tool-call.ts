@@ -205,7 +205,7 @@ interface Refusal {
 async function handleBlock({ pi, res, park, config }: Refusal): Promise<{ block: true; reason: string }> {
   const gate = res.rule || "unknown";
   appendEvidence({ kind: "gate-block", gate, rule: res.rule || gate, reason: String(res.reason || "").slice(0, 400) });
-  checkDemotion(pi, gate, config);
+  checkDemotion(pi, gate, { config });
   // Same adapter the completion gate's park uses — one rule, one resolution.
   const channel = park ? channelFor(pi as unknown as Parameters<typeof channelFor>[0]) : undefined;
   return { block: true, reason: refusalReason(res, park, channel) };

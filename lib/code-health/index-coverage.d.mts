@@ -54,3 +54,4 @@ export function scanIndexCoverage(o?: {
   limit?: number;
 }): Promise<IndexCoverageResult>;
 export function indexCoverageFindings(result: IndexCoverageResult): IndexFinding[];
+export const TEST_PATH_RE: RegExp;

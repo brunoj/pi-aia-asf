@@ -10,11 +10,17 @@
 import fs from "node:fs";
 import os from "node:os";
 
-/** Every temp entry whose name starts with `prefix`, sorted. */
-export function snapshotTmp(prefix = "asf-") {
+/**
+ * Every temp entry whose name starts with `prefix`, sorted.
+ *
+ * `tmpdir` is a parameter so the detector can be tested against a fixture instead
+ * of the real /tmp: a test that lists the machine's temp dir is a test whose result
+ * depends on what else is running.
+ */
+export function snapshotTmp(prefix = "asf-", tmpdir = os.tmpdir()) {
   try {
     return fs
-      .readdirSync(os.tmpdir())
+      .readdirSync(tmpdir)
       .filter((name) => name.startsWith(prefix))
       .sort();
   } catch {
@@ -22,10 +28,33 @@ export function snapshotTmp(prefix = "asf-") {
   }
 }
 
-/** Entries present after a run that were not present before it. */
-export function newLeaks(before, after) {
+/**
+ * Who owns a temp entry, or null when it is already gone.
+ *
+ * The leak check used to count every `asf-*` entry that appeared during the run,
+ * including entries another user on the same machine created — this box has a
+ * second account whose pi install writes `asf-eslint-<pid>-<rand>.mjs` into the
+ * shared /tmp, and a full suite failed on a file this run could not have made.
+ * The temp-hygiene rule is "clean only what you created", so the check is the same
+ * rule: an entry owned by someone else is not this run's leak.
+ */
+function ownerOf(name, tmpdir) {
+  try {
+    return fs.statSync(`${tmpdir}/${name}`).uid;
+  } catch {
+    return null;
+  }
+}
+
+/** Entries present after a run that were not present before it, and that this uid owns. */
+export function newLeaks(before, after, { tmpdir = os.tmpdir(), uid = typeof process.getuid === "function" ? process.getuid() : null } = {}) {
   const seen = new Set(before);
-  return after.filter((name) => !seen.has(name));
+  return after.filter((name) => {
+    if (seen.has(name)) return false;
+    const owner = ownerOf(name, tmpdir);
+    // Gone already, or not ours: neither is a leak this run can clean.
+    return owner !== null && (uid === null || owner === uid);
+  });
 }
 
 /** The message a leaking run prints — names the dirs, not just the count. */

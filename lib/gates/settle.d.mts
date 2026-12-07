@@ -66,3 +66,5 @@ export function renderCompletionGate(decision: { missing: string[]; park?: ParkR
 export function classifyPark(missing?: string[]): ParkRequest | null;
 export function steerFingerprint(missing?: string[]): string;
 export const MAX_STEERS: number;
+export const REPEAT_LIMIT: number;
+export const MAX_RUN_STEERS: number;

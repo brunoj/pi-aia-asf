@@ -169,5 +169,10 @@ section("3. the entry it writes is the entry the gate accepts");
   chk("a baseline without failing names is refused", l.append({ ...entry, failing: undefined }).ok === false);
 }
 
+// The runner reads the verdict from the process: a suite that prints its count and
+// exits 0 is green, and one that exits 1 is not. Without this marker the harness
+// cannot tell, and a suite it cannot read is a suite that can fail silently.
+export const selfReports = true;
+
 console.log(`\n${pass}/${pass + fail} checks passed`);
 if (fail) { console.log("FAILED"); process.exit(1); }

@@ -21,6 +21,7 @@ test-docs-integrity.mjs
 test-docs-rule.mjs
 test-dod-checks.mjs
 test-evidence-kinds.mjs
+test-gate-authority.mjs
 test-gate-liveness.mjs
 test-gates.mjs
 test-health-record.mjs
@@ -29,6 +30,7 @@ test-improvements.mjs
 test-index-coverage.mjs
 test-input-channel.mjs
 test-install-local.mjs
+test-leaks.mjs
 test-library-audit.mjs
 test-loop-exits.mjs
 test-measure-root.mjs

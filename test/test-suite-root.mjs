@@ -38,6 +38,23 @@ export async function run({ events, api }) {
     sync();
     const red = ledger.entries.filter((e) => e.kind === "suite-run").pop();
     chk("a red run carries its root as well", red?.exitCode === 1 && !!red?.root && red.root.endsWith(path.basename(a)), JSON.stringify({ c: red?.exitCode, r: red?.root }));
+
+    // A bypass is recorded as friction, never as evidence the gate is wrong:
+    // otherwise the exploit is to bypass a gate until it demotes. This lives here
+    // because this suite drives the REAL handlers and judges what they persist —
+    // a source-text assertion cannot tell whether the entry is actually written.
+    persisted.length = 0;
+    await fire("tool_call", { toolName: "bash", input: { command: "asf-approve --reason 'ship it'" }, toolCallId: "by1" });
+    sync();
+    const bypass = ledger.entries.find((e) => e.kind === "gate-block" && e.rule === "bypass-requested");
+    chk("invoking asf-approve records a bypass", !!bypass, JSON.stringify(persisted));
+    chk("it is marked as a bypass, not as a gate failure", bypass?.bypassed === true, String(bypass?.bypassed));
+    chk("and it is not evidence the gate was wrong", /not evidence that a gate is wrong/.test(String(bypass?.reason || "")), String(bypass?.reason));
+    // Non-trigger: an ordinary command records no bypass.
+    persisted.length = 0;
+    await fire("tool_call", { toolName: "bash", input: { command: "npm test" }, toolCallId: "by2" });
+    sync();
+    chk("NEGATIVE: an ordinary command records no bypass", !ledger.entries.some((e) => e.rule === "bypass-requested" && e.toolCallId === "by2"));
   } finally { fs.rmSync(a, { recursive: true, force: true }); fs.rmSync(b, { recursive: true, force: true }); }
   console.log(`\n${pass} passed, ${fail} failed`); return fail;
 }

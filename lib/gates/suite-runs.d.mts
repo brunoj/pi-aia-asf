@@ -58,3 +58,5 @@ export function failuresInheritedFromBaseline(
   lastRun?: SuiteRunEntry | null,
   baseline?: BaselineEntry | null,
 ): { ok: boolean; why?: string; count?: number; head?: string | null };
+export function isSubsetCommand(command: unknown): boolean;
+export function trailingStep(command: unknown): string | null;
