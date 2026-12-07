@@ -61,6 +61,7 @@ export async function run() {
   const bare = await scan({ "src/db.js": 'db.collection("tokens").find({ token_hash: h });' });
   chk("a collection read with no index is reported", bare.unindexed.length === 1 && bare.unindexed[0].name === "tokens");
   const finding = indexCoverageFindings(bare)[0];
+  chk("the finding carries the rule the report renders", finding.rule === "unindexed-collection");
   chk("the finding names the collection", finding.message.includes('"tokens"'));
   chk("the finding names the file and line", finding.message.includes("src/db.js:1"));
   chk("the finding names the waiver", finding.message.includes("asf-perf-accept"));

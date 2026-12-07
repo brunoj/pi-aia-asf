@@ -338,6 +338,11 @@ from a source record names its owner and the event that removes it. In a store w
 no cascades, the deletion path *is* the cascade decision — there is no constraint to
 carry it, so the code carries it or nothing does.
 
+The gate checks it (`derived-copy`): a project that writes to a vector, search or
+key-value store and contains no deletion path for it is a finding. Non-triggers: no
+derived family in the project; a deletion path anywhere in it; a store declared
+`appendOnly` in `.asf/store.json`, where the copy is the record.
+
 **A8 — no rebuild-by-delete over state that has identity.** This is M3, unchanged,
 and it applies to every family: deleting and re-inserting to refresh destroys
 identity and any state attached to it. Upsert on a stable identity instead.

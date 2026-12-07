@@ -5,12 +5,12 @@ set -u
 cd /home/brunoj/pi-aia-asf || exit 1
 BK=~/.cache/asf-mut/store
 mkdir -p "$BK"
-FILES="lib/code-health/query-discipline.mjs lib/code-health/entity-ownership.mjs lib/code-health/structure-fit.mjs lib/code-health/migration-safety.mjs lib/code-health/access-path-vector.mjs lib/code-health/access-path-partition.mjs lib/code-health/store-family.mjs lib/code-health/query-scope.mjs"
+FILES="lib/code-health/query-discipline.mjs lib/code-health/entity-ownership.mjs lib/code-health/structure-fit.mjs lib/code-health/migration-safety.mjs lib/code-health/access-path-vector.mjs lib/code-health/access-path-partition.mjs lib/code-health/store-family.mjs lib/code-health/query-scope.mjs lib/code-health/store-runners.mjs lib/code-health/rules.mjs lib/code-health/report.mjs lib/code-health/run.mjs lib/code-health/waivers.mjs skills/aia-asf/SKILL.md"
 for f in $FILES; do cp "$f" "$BK/"; done
 
 mutate() {
   local name="$1" file="$2" from="$3" to="$4" suite="${5:-test/test-store-discipline.mjs}"
-  BACKUP="$BK/$(basename "$file")" node /tmp/mut.mjs "$file" "$from" "$to" || { echo "$name: PATTERN MISSING"; return 2; }
+  BACKUP="$BK/$(basename "$file")" node scripts/mutate.mjs "$file" "$from" "$to" || { echo "$name: PATTERN MISSING"; return 2; }
   ASF_IMPACT=store node test/harness.mjs "$PWD" "$suite" > "/tmp/ms-$name.log" 2>&1
   local st=$?
   echo "$name exit=$st fails=$(grep -c '^  FAIL' "/tmp/ms-$name.log")"
@@ -96,3 +96,59 @@ mutate M14 lib/code-health/query-scope.mjs \
 mutate M15 lib/code-health/query-discipline.mjs \
   'if (SINGLE_ROW_CALL_RE.test(text.slice(offset + sql.length + 1, offset + sql.length + 40))) continue;' \
   'if (false) continue;'
+
+# --- the audit's own invariants: each one must fail when the thing it checks breaks ---
+
+# R1: a metric with no runner is an error, not a silent zero.
+mutate M16 lib/code-health/run.mjs \
+  '  "asf-query": runQueryDiscipline,' \
+  '' \
+  test/test-store-audit.mjs
+
+# R2: a metric that reads an empty corpus reports zero, which reads as clean.
+mutate M17 lib/code-health/store-runners.mjs \
+  'opts.corpus || (await readCorpus(root, files, { readFile: opts.readFile, limit: opts.indexLimit }))' \
+  'opts.corpus || new Map()' \
+  test/test-store-audit.mjs
+
+# R3: a rule emitted but not registered is a finding no standard backs.
+mutate M18 lib/code-health/rules.mjs \
+  '  "select-star": { invariant: "A11", standard: "06k", metric: "queryDiscipline" },' \
+  '' \
+  test/test-store-audit.mjs
+
+# R4: a rule registered but never emitted means the registry drifted from the code.
+mutate M19 lib/code-health/query-discipline.mjs \
+  'rule: "select-star"' \
+  'rule: "select-star-renamed"' \
+  test/test-store-audit.mjs
+
+# R6: a metric with no label renders a shrug.
+mutate M20 lib/code-health/report.mjs \
+  '  if (key === "queryDiscipline") return `${value} query-discipline violation(s)`;' \
+  '' \
+  test/test-store-audit.mjs
+
+# The DoD must name every level the gate measures.
+mutate M21 skills/aia-asf/SKILL.md \
+  'ownership, structure and migration levels pass' \
+  'ownership and structure levels pass' \
+  test/test-store-audit.mjs
+
+# A7: a derived copy with no deletion path is an orphan.
+mutate M22 lib/code-health/store-family.mjs \
+  'if (texts.some((t) => DERIVED_DELETE_RE.test(t))) continue;' \
+  '' \
+  test/test-store-families.mjs
+
+# The settlement gate must require every level the metric registry plans.
+mutate M23 lib/code-health/rules.mjs \
+  '  "accessPathShape", "queryDiscipline", "entityOwnership", "structureFit", "migrationSafety",' \
+  '  "accessPathShape",' \
+  test/test-store-audit.mjs
+
+# A waiver that is not applied is a rule with no escape hatch.
+mutate M24 lib/code-health/waivers.mjs \
+  '    if (w) waived.push({ ...f, reason: w.reason });' \
+  '    if (w) kept.push(f);' \
+  test/test-store-discipline.mjs

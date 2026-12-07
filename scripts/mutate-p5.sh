@@ -9,7 +9,7 @@ cp lib/code-health/plan-assertion.mjs lib/code-health/files.mjs lib/code-health/
 
 mutate() {
   local name="$1" file="$2" from="$3" to="$4"
-  BACKUP="$BK/$(basename "$file")" node /tmp/mut.mjs "$file" "$from" "$to" || { echo "$name: PATTERN MISSING"; return 2; }
+  BACKUP="$BK/$(basename "$file")" node scripts/mutate.mjs "$file" "$from" "$to" || { echo "$name: PATTERN MISSING"; return 2; }
   ASF_IMPACT=health node test/harness.mjs "$PWD" test/test-plan-assertion.mjs > "/tmp/m-$name.log" 2>&1
   local st=$?
   echo "$name exit=$st fails=$(grep -c '^  FAIL' "/tmp/m-$name.log")"

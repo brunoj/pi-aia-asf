@@ -56,6 +56,7 @@ test-skill-budget.mjs
 test-source-scope.mjs
 test-standard-obligations.mjs
 test-standards-routing.mjs
+test-store-audit.mjs
 test-store-discipline.mjs
 test-store-families.mjs
 test-store-gate.mjs

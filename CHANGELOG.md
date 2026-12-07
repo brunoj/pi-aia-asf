@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The audit that says "no gaps" was itself the gap
+
+Every run found a new hole in the store surface, and each hole was found by hand.
+The holes had one shape: a metric, a rule, a standard sentence and a test that were
+supposed to agree and did not. So the agreement is now a test.
+
+- **`test/test-store-audit.mjs`** builds a project that trips all nine store levels
+  and one that trips none, and asserts the whole cross-product: every planned metric
+  has a runner, receives the corpus, produces a value rather than a silent zero,
+  fires on the dirty fixture, stays silent on the clean one, has a report label, is
+  named in the standard, and every rule is registered, emitted, stated in 06j/06k
+  and named by a test.
+- **A metric wired to nothing is an error, not a zero.** `runAll` used to `continue`
+  past a plan with no runner, so six store metrics reported 0 on every project for
+  a week. It now returns `{ error: "no runner for tool X" }`, and the audit asserts
+  no metric is wired to nothing.
+- **`lib/code-health/rules.mjs`** is the registry: 26 rules, each with the invariant
+  it implements, the standard that states it and the metric that emits it. A finding
+  whose rule is not in the registry is an error, so a rename cannot quietly orphan a
+  rule from its standard.
+- **`STORE_LEVELS` is one list.** The settlement gate required model and
+  index-coverage; ADR-0012 added plan-assertion; six more levels were added and the
+  gate never noticed — a run could skip seven of nine levels and still settle. The
+  gate now reads the same list the metric registry plans, and the audit asserts the
+  two cannot drift.
+- **A7 is checked.** `derived-copy`: a project that writes to a vector, search or
+  key-value store and has no deletion path for it is a finding. Non-triggers: no
+  derived family, a deletion path anywhere, or a store declared `appendOnly`.
+- **Every rule has a waiver, and the waiver is printed.** `asf-perf-accept: <reason>`
+  on the line above a finding excuses it and the reason appears in the report — a
+  rule with no escape hatch is a rule that gets switched off, and a waiver nobody
+  can see is indistinguishable from a rule that stopped working.
+- **The mutation harness stopped depending on `/tmp`.** It called `/tmp/mut.mjs`,
+  and when the temp dir was cleaned all twenty-one mutations reported
+  "PATTERN MISSING" at once — which reads as "every pattern drifted" and was
+  actually "the mutator is gone". `scripts/mutate.mjs` is in the repo now, and it
+  reads the pristine copy so one failed restore cannot turn the next mutation into
+  a no-op. 24 mutations, all caught.
+- **Four dead exports removed** (`SHAPE_CHANGE_RE`, `invariantOf`, `rulesFor`,
+  `scopeInjections`) — a helper nothing calls is a claim the code does not make.
+
 ## [0.24.1] - 2026-12-06
 
 ### The query-discipline rule stopped firing on things that are not queries

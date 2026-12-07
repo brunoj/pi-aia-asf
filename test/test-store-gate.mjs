@@ -13,6 +13,7 @@
  *
  * Deterministic: a ledger built in memory, no clock, no filesystem, no network.
  */
+import { STORE_LEVELS } from "../lib/code-health/rules.mjs";
 import { createLedger, sessionFacts } from "../lib/gates/ledger.mjs";
 import { decideSettlement } from "../lib/gates/settle.mjs";
 
@@ -57,6 +58,19 @@ export async function run() {
   health(skippedIndex, { skipped: ["indexCoverage"] });
   const m2 = sessionFacts(skippedIndex, { scale: "small", root: ROOT, storeTouched: true });
   chk("a skipped index-coverage level is a gap", m2.missing.some((m) => m.includes("indexCoverage")), m2.missing.join(" | "));
+
+  // Every store level, not the two the gate used to know about: a level added to
+  // the metric registry and not to the settlement rule is a level a run can skip.
+  for (const level of STORE_LEVELS) {
+    const l = createLedger();
+    health(l, { skipped: [level] });
+    const f = sessionFacts(l, { scale: "small", root: ROOT, storeTouched: true });
+    chk(`a skipped ${level} level is a gap`, f.missing.some((m) => m.includes(level)), f.missing.join(" | "));
+  }
+  const allSkipped = createLedger();
+  health(allSkipped, { skipped: STORE_LEVELS });
+  const every = sessionFacts(allSkipped, { scale: "small", root: ROOT, storeTouched: true });
+  chk("all nine levels skipped is nine gaps", STORE_LEVELS.every((k) => every.missing.some((m) => m.includes(k))), String(every.missing.length));
 
   const otherRoot = createLedger();
   health(otherRoot, { root: "/elsewhere" });

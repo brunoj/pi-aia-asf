@@ -265,8 +265,10 @@ reference named on it:
   invariant/non-effect tests are green; every entity it reads has an index (or a declared
   cold-query waiver); a test asserts its query plan (or the query is declared cold); the
   hot query's index leads with the equality predicate, then the sort, then the range; the
-  store's access model is declared in `.asf/store.json` or unambiguous in the code; the
-  entity has one owning module and a recorded structure decision; and a migration is
+  store's access model is declared in `.asf/store.json` or unambiguous in the code; a
+  derived copy (embedding, search document, cache entry) has a deletion path or is
+  declared `appendOnly`; the entity has one owning module and a recorded structure decision;
+  and a migration is
   expand-migrate-contract, idempotent, and says what happens to existing rows. `/asf
   health`' model, index-coverage, plan-assertion, store-family, access-path, query,
   ownership, structure and migration levels pass, or their findings are accepted with a

@@ -18,6 +18,8 @@
  *   R12 two implementations of one interface are a repeated query → two units.
  *   R13 a one-row lookup is a SELECT * finding → the row count decides.
  *   R14 a comment is SQL → only string literals and .sql files are read.
+ *   R15 a rule with no waiver gets switched off wholesale → `asf-perf-accept` excuses
+ *       one finding and the reason is printed, so the waiver is a decision not a silence.
  *
  * Deterministic: fixtures are strings and Maps; no clock, network or ordering.
  */
@@ -28,6 +30,8 @@ import { scanMigrationSafety, isMigration } from "../lib/code-health/migration-s
 import { scanVectorAccess } from "../lib/code-health/access-path-vector.mjs";
 import { scanPartitionAccess } from "../lib/code-health/access-path-partition.mjs";
 import { functionSpans, classSpans, bodyAfter, hasTopLevelOr, oneRow } from "../lib/code-health/query-scope.mjs";
+import { runQueryDiscipline } from "../lib/code-health/store-runners.mjs";
+import { evaluateRow } from "../lib/code-health/report.mjs";
 
 let pass = 0, fail = 0;
 const chk = (name, cond, detail = "") => {
@@ -53,7 +57,9 @@ export async function run() {
   chk("different predicates are not", repeatedQueryFindings("a.js", different).length === 0);
 
   console.log("=== 3. A11 — SELECT * ===");
-  chk("SELECT * is a finding", selectStarFindings("a.js", `db.query("SELECT * FROM tickets")`).length === 1);
+  const star = selectStarFindings("a.js", `db.query("SELECT * FROM tickets")`);
+  chk("SELECT * is a finding", star.length === 1);
+  chk("and it carries the rule the report renders", star[0].rule === "select-star");
   chk("SELECT * LIMIT 1 is not", selectStarFindings("a.js", `db.query("SELECT * FROM tickets LIMIT 1")`).length === 0);
   chk("a migration may copy every column", selectStarFindings("migrations/001.sql", "SELECT * FROM tickets").length === 0);
 
@@ -101,6 +107,19 @@ export async function run() {
   chk("oneRow reads LIMIT 1", oneRow("SELECT * FROM t LIMIT 1") === true);
   chk("oneRow reads a key equality", oneRow("SELECT * FROM t WHERE t.id = $1") === true);
   chk("oneRow refuses a non-key equality", oneRow("SELECT * FROM t WHERE status = $1") === false);
+
+  console.log("=== 3d. a waiver is a decision, and it appears in the report (R15) ===");
+  const plan = { key: "queryDiscipline", level: "model", threshold: 0, thresholdLabel: "no violation", compare: "violations" };
+  const waivedCorpus = new Map([["a.js", `// asf-perf-accept: cold admin report\ndb.query("SELECT * FROM reports ORDER BY created_at DESC");`]]);
+  const waivedRun = runQueryDiscipline(plan, ".", { corpus: waivedCorpus });
+  chk("a waived finding does not count", waivedRun.value === 0, String(waivedRun.value));
+  chk("but it is reported with its reason", waivedRun.waived.length === 1 && /cold admin report/.test(waivedRun.waived[0].reason));
+  const bare = new Map([["a.js", `db.query("SELECT * FROM reports ORDER BY created_at DESC");`]]);
+  chk("without the waiver it counts", runQueryDiscipline(plan, ".", { corpus: bare }).value === 1);
+  const far = new Map([["a.js", `// asf-perf-accept: elsewhere\n\n\n\ndb.query("SELECT * FROM reports ORDER BY created_at DESC");`]]);
+  chk("a waiver four lines away does not silence it", runQueryDiscipline(plan, ".", { corpus: far }).value === 1);
+  const row = evaluateRow(plan, { value: 0, findings: [], waived: [{ file: "a.js", line: 2, rule: "select-star", reason: "cold admin report" }] });
+  chk("the report carries the waiver", Array.isArray(row.waived) && /cold admin report/.test(row.waived[0]));
 
   console.log("=== 4. A12 — entity ownership (R3, R4) ===");
   const three = new Map([

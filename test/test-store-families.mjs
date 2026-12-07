@@ -19,6 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   FAMILIES, SIGNALS, classifyFile, classifyProject, scoreFamilies, familyFindings, STORE_HINT_RE,
+  derivedCopyFindings,
 } from "../lib/code-health/store-family.mjs";
 import {
   parseStoreDeclaration, scopeInjectionIn, declarationFindings, DECLARATION_FILE,
@@ -190,6 +191,34 @@ export async function run() {
   chk("a doc read is tied to its collection", docReadsNamed(MONGO)[0].collection === "agent_work_queue");
   chk("a doc index is tied to its collection", docIndexesNamed(MONGO)[0].entity === "agent_work_queue");
   chk("braceBody finds the matching close", braceBody("{ a: { b: 1 } }", 0).trim() === "a: { b: 1 }");
+
+  console.log("=== 12b. A7 — a derived copy has a deletion path ===");
+  const VECTOR_WRITE = `const ddl = "CREATE INDEX ON docs USING hnsw (embedding vector_cosine_ops)";\nawait db.query("INSERT INTO docs (id, embedding) VALUES ($1, $2)");`;
+  const derived = new Map([["v.js", VECTOR_WRITE]]);
+  const derivedProj = classifyProject(derived);
+  chk("a derived store is classified as vector", derivedProj.families.some((f) => f.family === "vector"));
+  const orphans = derivedCopyFindings(derived, derivedProj);
+  chk("a derived store with no deletion path is a finding", orphans.length === 1 && orphans[0].rule === "derived-copy");
+  chk("and it names the family", /vector/.test(orphans[0].message));
+  // The deletion must not add SQL grammar: `DELETE FROM` is a relational signal and
+  // would make the file ambiguous, so the fixture would pass because nothing was
+  // classified — a green that proves nothing.
+  const withDelete = new Map([["v.js", VECTOR_WRITE + `\nawait docs.delete(id);`]]);
+  const withDeleteProj = classifyProject(withDelete);
+  chk("the deletion fixture is still classified as vector", withDeleteProj.families.some((f) => f.family === "vector"));
+  chk("a deletion path silences it", derivedCopyFindings(withDelete, withDeleteProj).length === 0);
+  chk("appendOnly declares the copy is the record", derivedCopyFindings(derived, derivedProj, { stores: [{ family: "vector", appendOnly: true }] }).length === 0);
+  const authored = new Map([["a.js", `db.collection("tickets").find({ a: 1 });`]]);
+  chk("an authored store is not a derived copy", derivedCopyFindings(authored, classifyProject(authored)).length === 0);
+
+  console.log("=== 12c. the rule names the report renders ===");
+  const undeclaredProj = classifyProject(new Map([["d.js", AMBIGUOUS]]));
+  chk("undeclared-store carries its rule", familyFindings(undeclaredProj)[0].rule === "undeclared-store");
+  const keyPrefix = scanAccessPath({
+    corpus: new Map([["k.js", `db.collection("t").find({ b: 1 });\ndb.collection("t").createIndex({ a: 1 });`]]),
+    declaration: { stores: [] },
+  });
+  chk("key-prefix carries its rule", keyPrefix.findings.some((f) => f.rule === "key-prefix"));
 
   console.log("=== 13. the rules are behavioural, and the standards say so ===");
   // A rule source may EXPLAIN a product in a comment; it may not branch on one.
