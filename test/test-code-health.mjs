@@ -14,6 +14,7 @@ import * as path from "node:path";
 import * as os from "node:os";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
+import { scratchDir } from "../lib/scratch.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.dirname(HERE);
@@ -23,7 +24,7 @@ const jiti = createJiti(import.meta.url, { interopDefault: true });
 // through lib/home.mjs, which resolves its directory at import time, and a
 // fixture that does not redirect it drops `.asf-code-health-baseline.json`
 // into the developer's real ~/.asf.
-const STATE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "asf-ch-state-"));
+const STATE_ROOT = scratchDir("asf-ch-state-");
 process.env.ASF_STATE_ROOT = STATE_ROOT;
 
 const config = await jiti.import(path.join(REPO, "lib", "code-health", "config.mjs"));
@@ -44,9 +45,12 @@ function section(s) {
   console.log(`\n=== ${s} ===`);
 }
 
+// scratchDir, not mkdtempSync in the repo: a manual cleanup at the end of the file
+// does not run when the suite throws, and thirteen `.tmp-ch-*` directories had
+// accumulated in test/ where the /tmp leak check cannot see them.
 const tempDirs = [];
 function makeProject(files) {
-  const dir = fs.mkdtempSync(path.join(REPO, "test", ".tmp-ch-"));
+  const dir = scratchDir("asf-ch-");
   tempDirs.push(dir);
   for (const [rel, content] of Object.entries(files)) {
     const abs = path.join(dir, rel);

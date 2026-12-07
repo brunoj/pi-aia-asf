@@ -31,6 +31,7 @@ import { scanVectorAccess } from "../lib/code-health/access-path-vector.mjs";
 import { scanPartitionAccess } from "../lib/code-health/access-path-partition.mjs";
 import { functionSpans, classSpans, bodyAfter, hasTopLevelOr, oneRow } from "../lib/code-health/query-scope.mjs";
 import { runQueryDiscipline } from "../lib/code-health/store-runners.mjs";
+import { waiversIn, waivedAt, waiverIndex } from "../lib/code-health/waivers.mjs";
 import { evaluateRow } from "../lib/code-health/report.mjs";
 
 let pass = 0, fail = 0;
@@ -120,6 +121,19 @@ export async function run() {
   chk("a waiver four lines away does not silence it", runQueryDiscipline(plan, ".", { corpus: far }).value === 1);
   const row = evaluateRow(plan, { value: 0, findings: [], waived: [{ file: "a.js", line: 2, rule: "select-star", reason: "cold admin report" }] });
   chk("the report carries the waiver", Array.isArray(row.waived) && /cold admin report/.test(row.waived[0]));
+
+  // The boundary, because "the line above" is a rule and an off-by-one makes the
+  // waiver cover a finding it was never written for.
+  const ws = waiversIn("// asf-perf-accept: cold\ncode();\nmore();");
+  chk("a waiver is found on its own line", ws.length === 1 && ws[0].line === 1, JSON.stringify(ws));
+  chk("it covers the next line", !!waivedAt(ws, 2));
+  chk("NEGATIVE: it does not cover the line after that", !waivedAt(ws, 3));
+  chk("NEGATIVE: it does not cover the line before it", !waivedAt(ws, 0));
+  const pair = waiversIn("// asf-perf-accept: one\na();\n// asf-perf-accept: two\nb();");
+  chk("two waivers in one file are both found", pair.length === 2 && pair[0].reason === "one" && pair[1].reason === "two", JSON.stringify(pair));
+  const idx = waiverIndex(new Map([["a.js", "// asf-perf-accept: cold"], ["b.js", "code();"]]));
+  chk("the index is per file", idx.get("a.js").length === 1 && idx.get("b.js").length === 0);
+  chk("NEGATIVE: an unrelated comment is not a waiver", waiversIn("// TODO: cold").length === 0);
 
   console.log("=== 4. A12 — entity ownership (R3, R4) ===");
   const three = new Map([

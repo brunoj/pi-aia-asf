@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The store audit was the store's; the same shape was everywhere else
+
+The audit that says "no gaps" covered eight store metrics. The rest of the library
+had the same defect in a different place, so the check is now library-wide.
+
+- **`test-module-coverage.mjs`** asserts four things about the whole of `lib/`: every
+  module has an export a test names, every export is referenced somewhere, every
+  `.d.mts` declares every export of its `.mjs`, and every test file is in
+  `suites.txt`. Each direction alone is a half-truth — a module no test names is a
+  module nobody has run, and an export nothing references is a claim the code does
+  not make.
+- **`model-patterns.mjs` had no test.** It is a table of cascade dialects
+  (`ON DELETE CASCADE`, `onDelete: Cascade`, `dependent: :destroy`,
+  `CascadeType.REMOVE`, …) and no test named any of them, so a pattern could stop
+  matching and the model gate would report fewer cascades — which reads as a cleaner
+  project, not as a broken rule. `test-model-patterns.mjs` gives every marker an
+  example and a near-miss, and fails if a table entry has no example.
+- **`waivers.mjs` is tested at its boundary.** "The line above" is a rule, and an
+  off-by-one makes a waiver cover a finding it was never written for.
+- **Thirteen `.tmp-ch-*` directories had accumulated in `test/`.** The suite cleaned
+  up at the end of the file, which does not run when the suite throws — and a fixture
+  in the repo is invisible to the `/tmp` leak check. It uses `scratchDir` now, and the
+  module-coverage test fails on a leftover in `test/`.
+- **A stray `.tmp-heredoc.mjs` from November** was sitting in `test/` and would have
+  been read as a test file.
+
 ## [0.24.3] - 2026-12-07
 
 ### Ten of the twenty DoD items named a gate that does not exist
