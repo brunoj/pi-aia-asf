@@ -125,6 +125,25 @@ export async function run() {
     chk("no fixture is left behind in test/", strays.length === 0, strays.join(","));
   }
 
+  console.log("=== 5. every parameter is consumed by the file it names ===");
+  {
+    // `consumedBy` is a claim, and it is the one `/asf config` relies on to refuse a
+    // knob nothing reads. Two entries named `authority.mjs` while the default was
+    // written again in that file as `?? 0.05`, so changing the table changed the
+    // documented default and not the behaviour.
+    const { PARAMS } = await import("../lib/gates/params.mjs");
+    const bad = [];
+    for (const [key, p] of Object.entries(PARAMS)) {
+      const file = p.consumedBy ? path.join(ROOT, p.consumedBy) : null;
+      if (!file || !fs.existsSync(file)) { bad.push(`${key}: consumedBy missing`); continue; }
+      const text = fs.readFileSync(file, "utf8");
+      const short = key.split(".").pop();
+      if (!text.includes(key) && !new RegExp(`\\b${short}\\b`).test(text)) bad.push(`${key}: ${p.consumedBy} never mentions it`);
+    }
+    chk("every param is read by the file it names", bad.length === 0, bad.join(" | "));
+    chk("and the table is not empty", Object.keys(PARAMS).length > 10, String(Object.keys(PARAMS).length));
+  }
+
   console.log(`\n${pass} passed, ${fail} failed`);
   return fail === 0;
 }

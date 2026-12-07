@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A parameter's default lived in two places and agreed by coincidence
+
+`PARAMS` documents `gate.falsePositiveBudget` as 0.05 and `gate.blocksPerRunBudget`
+as 3, and `authority.mjs` wrote `?? 0.05` and `?? 3` beside it. Changing the table
+would have changed the documented default and not the behaviour — the two numbers
+agreed only because nobody had edited one of them.
+
+- **`authority.mjs` reads its defaults from `PARAMS`.** One number, one place.
+- **`consumedBy` is checked.** It is the claim `/asf config` relies on to refuse a
+  knob nothing reads; `test-module-coverage.mjs` now asserts every parameter is
+  mentioned by the file it names, and that the file exists.
+
 ## [0.24.4] - 2026-12-07
 
 ### The store audit was the store's; the same shape was everywhere else
