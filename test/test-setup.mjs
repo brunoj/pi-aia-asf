@@ -68,12 +68,16 @@ function bootstrap(nm, env = {}) {
  * The pi install the bootstrap links from. Resolved through the package the repo
  * already depends on, so the test measures the same install the suite runs on.
  */
+/**
+ * The pi install the bootstrap links from — the same default setup.sh uses.
+ *
+ * Not the checkout's `node_modules/@earendil-works/pi-coding-agent`: that is a
+ * symlink to the global install in a bootstrapped checkout, but a real registry
+ * copy after `npm ci`, and the registry copy has no nested `@earendil-works` to
+ * link from. The test must measure the install the bootstrap actually reads.
+ */
 function piRoot() {
   if (process.env.PI_ROOT) return process.env.PI_ROOT;
-  // The bootstrap links pi-coding-agent into the checkout; its realpath is the
-  // install. Fall back to npm's global root when the checkout is not bootstrapped.
-  const link = path.join(REPO, "node_modules", "@earendil-works", "pi-coding-agent");
-  if (fs.existsSync(link)) return fs.realpathSync(link);
   const globalRoot = execFileSync("npm", ["root", "-g"], { encoding: "utf8" }).trim();
   return path.join(globalRoot, "@earendil-works", "pi-coding-agent");
 }
