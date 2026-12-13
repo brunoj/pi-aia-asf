@@ -7,6 +7,71 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A checkout could not run its own suite
+
+This was found by trying to do the thing the parallel-orchestration research asks
+for — run a development flow in a separate git worktree — which failed immediately,
+75 suites of 75, and none of the failures were about parallelism.
+
+- **A fresh checkout could not run its own suite.** `test/setup.sh` linked `jiti`,
+  `typebox` and `@earendil-works/pi-coding-agent`; the repo also imports
+  `@earendil-works/pi-ai`. This checkout ran because an `npm install` months earlier
+  had left a real `pi-ai` directory behind, and a worktree has no such history. The
+  bootstrap now links every package the pi install exposes, and `ASF_SETUP_NM`
+  redirects the target so a test can bootstrap a scratch tree without repairing the
+  checkout it is testing. `test-setup.mjs` is the regression test.
+- **A missing tool silently became a system tool of the wrong version.** With no
+  `node_modules`, resolution fell through to PATH and `createRequire` walked up to
+  `/usr/share/nodejs`, so the gate ran eslint 6.4.0 with the flat-config flags eslint
+  9 introduced and reported `Invalid option '--config-lookup'` as code-health
+  failures. A PATH binary is now only this tool when it is the declared major
+  version, and a resolved package must live inside the base's `node_modules` chain.
+  The rejection names both versions.
+- **`npm ci` refused to run.** `package-lock.json` was out of sync with
+  `package.json` — nine packages, `pi-agent-core@1.5.0` in the lock against `1.6.0`
+  in the manifest. `npm ci` is the only reproducible install and it would not run at
+  all. Refreshed; a worktree now bootstraps in 17 s.
+- **The suite went red on a loaded host.** `test-preflight.mjs` read this machine's
+  real free disk and RAM, so it failed at 487 MB free against a 512 MB bar — a true
+  statement about the machine and a false one about the code. `probeWritable` takes
+  `freeBytes` alongside `memAvailable`, and the test injects both, with a
+  non-trigger asserting the real numbers are still read when no override is given.
+- **`test-scratch.mjs` was listed twice in `suites.txt`** and ran twice for months.
+  `test-module-coverage.mjs` checked that every test file is listed; nothing checked
+  that no file is listed twice.
+
+After these, a fresh worktree bootstraps and passes the full suite.
+
+### The parallel decision now asks the machine
+
+`parallel-estimate.mjs` reasoned about minutes and files. It could not see the
+machine, so on a box with 1.2 GB free it recommended three concurrent packages — and
+three flows cost about 2.1 GB.
+
+Measured with `scripts/measure-flow.mjs`: the full suite took 286.6 s serial, 223.7 s
+at 2 jobs (1.28×), and **269.4 s at 4 jobs — slower than serial**. The ceiling is
+memory, not `nproc`, and past it more jobs make the machine slower while looking
+busier.
+
+- **`lib/capacity.mjs`** reads `MemAvailable` and `cpu.pressure some avg60`, divides
+  by the measured cost of one flow (700 MB), and returns how many concurrent flows
+  fit — with the reasons. The decision function is pure and takes every reading as an
+  argument, so it is testable on a machine whose free memory is whatever it happens to
+  be. Unknown memory means one flow, never more; one flow is always allowed, because
+  zero would disable parallelism permanently and nobody would notice.
+- **`estimateParallelism` takes `capacity`** and refuses when it is 1, naming the
+  memory in the reason, and caps `maxConcurrent` at the machine's number rather than
+  the caller's optimism.
+- **`run-parallel.sh` defaults `ASF_JOBS`** from `scripts/capacity.mjs` instead of
+  `nproc`.
+
+`RESEARCH-parallel-orchestration.md` records the machine measured, what one flow
+costs, what a worktree does and does not isolate, the four container options pi ships
+(three unavailable here), the bwrap profile with its DNS and `clearenv` traps,
+conflict rates, failure containment, and seven proposals. `06d-delegation.md` gains
+the machine section, the worktree bootstrap, the `asf_baseline`-before-worker rule,
+and the worktree recovery sequence.
+
 ## [0.24.6] - 2026-12-07
 
 ### A handler registered and never fired by a test
