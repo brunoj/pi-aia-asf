@@ -177,6 +177,51 @@ omitted, so "we didn't parallelise" is a decision someone can read.
 a signature, B calls the old one, the merge is clean and the build is broken. A package
 must declare what it provides and what it needs; an interface neither owns is a dependency.
 
+### The machine has the last word
+
+A plan that is worth parallelising on paper is still serial if there is no room for two
+flows. Ask the machine before you fan out:
+
+```bash
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/capacity.mjs          # one number
+ASF_CAPACITY_VERBOSE=1 node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/capacity.mjs  # why
+```
+
+It reads `MemAvailable` and `cpu.pressure some avg60`, divides by the measured cost of
+one flow (700 MB: a `pi` process at a 196 MB floor plus a suite at 270–840 MB), and
+returns how many concurrent flows fit. `estimateParallelism({ packages, capacity })`
+takes that answer and refuses when it is 1, naming the memory in the reason.
+
+**Measured, on a 4-core box with 1.2 GB free:** the full suite took 286.6 s serial,
+223.7 s at 2 jobs (1.28×), and **269.4 s at 4 jobs — slower than serial**. The ceiling
+is memory, not `nproc`, and `run-parallel.sh` now defaults `ASF_JOBS` from the same
+probe. More jobs than the machine can hold does not buy wall-clock; it buys swap.
+
+**A worktree isolates files, not the machine.** Two flows share `/tmp`, the network, and
+the leak check — and the leak check fails for both, because each sees the other's
+`asf-*` temp dirs as its own leak. The leak check belongs to the orchestrator: snapshot
+before spawning, verify after merging, and give each flow its own `TMPDIR`.
+
+### A worker's checkout must be bootstrapped, and the bootstrap is tested
+
+A fresh worktree has no `node_modules`, and for months that meant it could not run the
+suite at all — `test/setup.sh` linked three pi packages and the repo imports four, so
+all 75 suites died with `Cannot find module '@earendil-works/pi-ai'`. This checkout hid
+it because an old `npm install` had left the package behind.
+
+```bash
+git worktree add --detach /tmp/wt-<id> HEAD   # instant, 4 MB of source
+cd /tmp/wt-<id> && npm ci --prefer-offline    # 17 s, 332 MB
+bash test/run-all.sh                          # setup.sh runs first and links the pi packages
+```
+
+Run `asf_baseline` in that worktree **before** handing it to a worker: a suite that was
+already red must not be attributed to the work. And the orchestrator owns the lifecycle —
+create, record, remove in a `finally`, prune on start, never let a worker name its own
+branch. A killed worker leaves a registered worktree pointing at a missing directory
+**and** a branch name still held; recovery is `git worktree prune` then `git branch -D`,
+in that order.
+
 ### The join is one lane, and the suite runs after the rebase
 
 ```bash

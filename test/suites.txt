@@ -4,6 +4,7 @@ test-backfill.mjs
 test-baseline-tool.mjs
 test-boundary-continuation.mjs
 test-browser-touched.mjs
+test-capacity.mjs
 test-ceiling.mjs
 test-code-health-ext.mjs
 test-code-health.mjs

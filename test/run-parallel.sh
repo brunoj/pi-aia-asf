@@ -19,7 +19,7 @@
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
-JOBS="${ASF_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+JOBS="${ASF_JOBS:-$(node "$ROOT/scripts/capacity.mjs" 2>/dev/null || nproc 2>/dev/null || echo 1)}"
 
 node "$ROOT/scripts/preflight.mjs" || { echo "suite refused: preflight failed" >&2; exit 1; }
 "$HERE/setup.sh" >/dev/null || { echo "setup failed"; exit 1; }

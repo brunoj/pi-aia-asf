@@ -77,6 +77,21 @@ export async function run({ tools, commands, extDir, invokeCommand }) {
   const malformed = estimateParallelism({ packages: [{ id: 'P1', minutes: 0, files: [] }], maxConcurrent: 3 });
   chk('a package with no files is not silently treated as independent', malformed.verdict === 'serial' && malformed.errors.length > 0, JSON.stringify(malformed.errors));
 
+  // The machine is the last word. A plan that is worth parallelising on paper is still
+  // serial if there is not room for two flows — measured on this box, four jobs were
+  // SLOWER than one (269.4 s vs 286.6 s serial, 223.7 s at two).
+  const oneFlow = estimateParallelism({ packages: disjoint, maxConcurrent: 3, capacity: { flows: 1, reasons: ['1200 MB available / 700 MB per flow = 1 flow(s)'] } });
+  chk('a machine that fits one flow refuses parallelism', oneFlow.verdict === 'serial', (oneFlow.reasons || []).join('; '));
+  chk('and the refusal names the memory', oneFlow.reasons.some((r) => /fits 1 flow/.test(r) && /1200 MB/.test(r)), oneFlow.reasons.join('; '));
+  chk('the cap is the machine\'s, not the caller\'s', oneFlow.maxConcurrent === 1, String(oneFlow.maxConcurrent));
+
+  const twoFlows = estimateParallelism({ packages: disjoint, maxConcurrent: 3, capacity: { flows: 2, reasons: ['1500 MB available / 700 MB per flow = 2 flow(s)'] } });
+  chk('a machine that fits two allows it', twoFlows.verdict === 'parallel', (twoFlows.reasons || []).join('; '));
+  chk('and the cap is lowered to two', twoFlows.maxConcurrent === 2, String(twoFlows.maxConcurrent));
+
+  const noProbe = estimateParallelism({ packages: disjoint, maxConcurrent: 3 });
+  chk('no capacity probe means no machine constraint (the non-trigger)', noProbe.verdict === 'parallel' && noProbe.capacity === null, (noProbe.reasons || []).join('; '));
+
   console.log('=== 7. the join is one lane (W3.2) ===');
   chk('resolving a merge conflict by model is forbidden', JOIN_FORBIDDEN.some((f) => /merge conflict/i.test(f)));
   chk('a thread may never resolve its own ticket', JOIN_FORBIDDEN.some((f) => /resolving its own ticket|resolve its own ticket/i.test(f)));
