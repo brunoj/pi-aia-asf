@@ -53,7 +53,7 @@ test-run-complete.mjs
 test-run-scope.mjs
 test-scale-policy.mjs
 test-scratch.mjs
-test-scratch.mjs
+test-setup.mjs
 test-security-mapping.mjs
 test-shell-text.mjs
 test-skill-budget.mjs

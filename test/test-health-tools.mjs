@@ -271,6 +271,81 @@ test("vendored and generated trees are not measured as project source", () => {
 });
 
 /**
+ * A PATH binary is only this tool when it is the declared major version.
+ *
+ * The failure this pins: a fresh worktree has no node_modules, so resolution fell
+ * through to the system eslint 6.4.0. The gate ran it with the flat-config flags
+ * eslint 9 introduced, got `Invalid option '--config-lookup'`, and reported
+ * code-health failures that were not code defects — the metric silently stopped
+ * meaning what it says.
+ *
+ * Deterministic: the PATH is a scratch directory holding a fake binary that prints
+ * a version, so the test does not depend on what this machine has installed.
+ */
+test("a PATH binary of the wrong major version is rejected, not used", () => {
+  const dir = fixture({ "src/a.mjs": "export const a = 1;\n" });
+  const fakePath = mkdtempSync(join(tmpdir(), "asf-fakepath-"));
+  const fakeEslint = join(fakePath, "eslint");
+  writeFileSync(fakeEslint, "#!/bin/sh\necho v6.4.0\n", { mode: 0o755 });
+  const savedPath = process.env.PATH;
+  try {
+    process.env.PATH = fakePath;
+    // asfRoot points at an empty dir so ASF's own node_modules cannot win.
+    const emptyAsf = mkdtempSync(join(tmpdir(), "asf-emptyasf-"));
+    const tools = resolveTools(dir, { asfRoot: emptyAsf });
+    assert.equal(tools.bins.eslint, null, "eslint 6 must not be accepted as the declared eslint 9");
+    assert.equal(tools.eslint, false);
+    assert.match(tools.rejected.eslint, /6\.4\.0/, "the rejection must name the version it found");
+    assert.match(tools.rejected.eslint, /\^9/, "the rejection must name the version it wanted");
+    rmSync(emptyAsf, { recursive: true, force: true });
+  } finally {
+    process.env.PATH = savedPath;
+    rmSync(fakePath, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a PATH binary of the declared major version is accepted (the non-trigger)", () => {
+  const dir = fixture({ "src/a.mjs": "export const a = 1;\n" });
+  const fakePath = mkdtempSync(join(tmpdir(), "asf-fakepath-"));
+  writeFileSync(join(fakePath, "eslint"), "#!/bin/sh\necho v9.39.5\n", { mode: 0o755 });
+  const savedPath = process.env.PATH;
+  try {
+    process.env.PATH = fakePath;
+    const emptyAsf = mkdtempSync(join(tmpdir(), "asf-emptyasf-"));
+    const tools = resolveTools(dir, { asfRoot: emptyAsf });
+    assert.equal(tools.bins.eslint, join(fakePath, "eslint"), "a matching PATH binary must still be usable");
+    assert.equal(tools.sources.eslint, "path");
+    assert.equal(tools.rejected.eslint, undefined, "an accepted binary is not a rejection");
+    rmSync(emptyAsf, { recursive: true, force: true });
+  } finally {
+    process.env.PATH = savedPath;
+    rmSync(fakePath, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a binary that will not report a version is rejected too", () => {
+  // `--version` failing is not evidence of the right version. Silence is not a match.
+  const dir = fixture({ "src/a.mjs": "export const a = 1;\n" });
+  const fakePath = mkdtempSync(join(tmpdir(), "asf-fakepath-"));
+  writeFileSync(join(fakePath, "eslint"), "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+  const savedPath = process.env.PATH;
+  try {
+    process.env.PATH = fakePath;
+    const emptyAsf = mkdtempSync(join(tmpdir(), "asf-emptyasf-"));
+    const tools = resolveTools(dir, { asfRoot: emptyAsf });
+    assert.equal(tools.bins.eslint, null);
+    assert.match(tools.rejected.eslint, /unknown version/);
+    rmSync(emptyAsf, { recursive: true, force: true });
+  } finally {
+    process.env.PATH = savedPath;
+    rmSync(fakePath, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+/**
  * This suite reports its own failure (process.exit / node:test) rather than returning a
  * verdict, so the runner does not read one. The marker is checked: the harness
  * warns if it is claimed without a failure channel in the file.

@@ -118,6 +118,11 @@ export async function run() {
       .readdirSync(path.join(ROOT, "test"))
       .filter((f) => f.endsWith(".mjs") && !helpers.has(f) && !listed.includes(f));
     chk("every test file is in suites.txt", unlisted.length === 0, unlisted.join(","));
+    // The other direction: a file listed twice runs twice. `test-scratch.mjs` was
+    // listed twice for months — the same suite, two processes, two chances to be
+    // slow, and a duration the parallel scheduler read from whichever finished last.
+    const dupes = listed.filter((f, i) => listed.indexOf(f) !== i);
+    chk("no suite is listed twice", dupes.length === 0, [...new Set(dupes)].join(","));
     // A fixture written into test/ is invisible to the /tmp leak check, and thirteen
     // `.tmp-ch-*` directories had accumulated there. A leftover in the repo is the
     // same defect as a leftover in /tmp: it is a cleanup nobody ran.

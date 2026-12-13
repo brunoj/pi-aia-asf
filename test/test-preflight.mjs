@@ -111,19 +111,27 @@ const nowhere = probeWritable("/definitely/not/a/directory", 1024);
 chk("NEGATIVE: an unwritable dir fails the probe", nowhere.ok === false, JSON.stringify(nowhere));
 chk("and it names a cause", typeof nowhere.error === "string" && nowhere.error.length > 0, nowhere.error);
 // A bar larger than the filesystem short-circuits on statfs — no 1 TB write attempt.
-const huge = probeWritable(probeDir, 1024 ** 4);
+const huge = probeWritable(probeDir, 1024 ** 4, { freeBytes: 4 * 1024 * MB });
 chk("NEGATIVE: an impossible bar fails without writing", huge.ok === false && /need/.test(huge.error), huge.error);
 // The cap is the safety property: on tmpfs the bytes are RAM, so a 512 MB bar must
 // not write 512 MB. The first version did, and could have OOM-killed the machine.
-const capped = probeWritable(probeDir, 512 * MB);
+//
+// freeBytes and memAvailable are injected: this machine runs at ~500 MB free, so
+// reading the real numbers made the suite red for a reason that is not the code.
+const ROOMY = 4 * 1024 * MB;
+const capped = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: ROOMY });
 chk("a 512 MB bar writes at most the cap", capped.ok === true && capped.probed === PROBE_CAP_BYTES, `${capped.probed} of ${capped.required}`);
 chk("and reports the bar it was asked for", capped.required === 512 * MB, String(capped.required));
 chk("it knows when the target is tmpfs", capped.tmpfs === isTmpfs(probeDir), String(capped.tmpfs));
 // On tmpfs, available RAM is the real constraint for a large write.
-const noRam = probeWritable(probeDir, 512 * MB, { memAvailable: 100 * MB });
+const noRam = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: 100 * MB });
 chk("NEGATIVE: a tmpfs target with too little RAM fails", noRam.ok === false && /RAM/.test(noRam.error), noRam.error);
-const enoughRam = probeWritable(probeDir, 512 * MB, { memAvailable: 4 * 1024 * MB });
+const enoughRam = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: ROOMY });
 chk("and enough RAM passes", enoughRam.ok === true, JSON.stringify(enoughRam));
+// The non-trigger for the injection: with no override the probe reads the real
+// numbers, so the guard is not silently disabled in production.
+const realProbe = probeWritable(probeDir, 1024 * MB);
+chk("without an override the probe reads this machine", realProbe.required === 1024 * MB && typeof realProbe.ok === "boolean", JSON.stringify(realProbe));
 
 section("4c. the quota check reports what statfs cannot see");
 
