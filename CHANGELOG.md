@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.7] - 2026-12-13
+
 ### A checkout could not run its own suite
 
 This was found by trying to do the thing the parallel-orchestration research asks
