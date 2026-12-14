@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The skill told an agent to run commands that were not in the package
+
+`skills/aia-asf/references/06d-delegation.md` says to run
+`node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/capacity.mjs` — a path resolved
+against the **installed** package. `scripts/` was not in package.json's `files`
+allowlist, so every one of those commands pointed at a file that did not exist. The gate
+stayed green because the suite runs from the working tree, where they do.
+
+`calibrate.mjs`, `capacity.mjs`, `worktree.mjs`, `measure-flow.mjs`, `sweep-temp.mjs` and
+`preflight.mjs` now ship. `test-packaging.mjs` gained a check that every
+`pi-aia-asf/scripts/*` path named in the skill is in the packed artifact, with a
+non-trigger asserting `release.sh` and `mutate.mjs` stay out — they are this repo's tools,
+not the consumer's.
+
+### The sandbox assumed the project under test was this repo
+
+`worktree.mjs test` ran `node scripts/measure-flow.mjs` inside the worktree, so it only
+worked in a checkout that had that file. It now resolves the instrument from the module
+that ships it, and runs `test/setup.sh` only when the project has one.
+
 ## [0.24.8] - 2026-12-14
 
 ### The flow count was one machine's measurement wearing a formula's clothes

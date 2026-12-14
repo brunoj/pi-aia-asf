@@ -158,5 +158,22 @@ console.log("=== 8. the pi install bound is the global one ===");
   chk("NON-TRIGGER: it is not this checkout's own node_modules copy", !pi.includes(`${path.sep}pi-aia-asf${path.sep}node_modules`));
 }
 
+console.log("=== 9. the instrument is the install's, not the project's ===");
+{
+  // The sandbox runs inside the USER's worktree. If it named `scripts/measure-flow.mjs`
+  // relative to that worktree, the command would only work in this repo — and the skill
+  // tells an agent to run it in any project.
+  const args = bwrapArgs({ command: "bash test/run-all.sh" });
+  const inner = args[args.length - 1];
+  const named = inner.match(/node (\S*measure-flow\.mjs)/);
+  chk("the inner command names a measure-flow.mjs", !!named, inner.slice(0, 120));
+  chk("and it is an absolute path, so cwd cannot change what runs", !!named && named[1].startsWith("/"), named ? named[1] : "");
+  chk("and that file exists", !!named && fs.existsSync(named[1]), named ? named[1] : "");
+  chk("NON-TRIGGER: it is not the repo-relative path", !/node scripts\/measure-flow\.mjs/.test(inner));
+  chk("setup.sh runs only when the project has one", /\[ -f test\/setup\.sh \]/.test(inner));
+  chk("and a failing setup aborts rather than measuring a broken tree", /exit 1/.test(inner));
+  chk("the measurement still runs last, so it measures the whole flow", inner.trimEnd().endsWith("bash test/run-all.sh"));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

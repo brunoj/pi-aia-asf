@@ -132,6 +132,32 @@ check(
   "scripts/verify-published.mjs missing — a release would publish unverified bytes",
 );
 
+console.log("\n── 4 — a command the skill tells an agent to run exists in the artifact ──");
+/*
+ * The skill is the deliverable, and it tells an agent to run things like
+ * `node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/capacity.mjs`. Those paths are
+ * resolved against the INSTALLED package, not this checkout — and `scripts/` was not in
+ * the `files` allowlist, so every one of those commands was a path that did not exist.
+ * The gate stayed green because the suite runs from the working tree, where they do.
+ */
+const skillText = packed
+  .filter((f) => f.startsWith("skills/"))
+  .map((f) => readFileSync(join(REPO, f), "utf8"))
+  .join("\n");
+const named = [...new Set(skillText.match(/pi-aia-asf\/scripts\/[a-z-]+\.(?:mjs|sh)/g) || [])].sort();
+check("the skill names at least one script to run", named.length > 0, `${named.length} named`);
+const absent = named.filter((p) => !packed.includes(p.replace("pi-aia-asf/", "")));
+check(
+  "every script the skill names is in the packed artifact",
+  absent.length === 0,
+  absent.length ? `missing: ${absent.join(" ")}` : `${named.length} scripts all ship`,
+);
+check(
+  "NON-TRIGGER: a dev-only script is not forced into the artifact",
+  !packed.includes("scripts/release.sh") && !packed.includes("scripts/mutate.mjs"),
+  "release.sh and mutate.mjs are this repo's tools, not the consumer's",
+);
+
 const failed = results.filter((r) => !r.cond);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
 if (failed.length) {
