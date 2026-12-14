@@ -4,8 +4,8 @@
  * Split out of `tool-call.ts` because the decision tree is a concern of its own and
  * the handler outgrew the file limit ASF enforces on everyone else.
  *
- * Enforcement attaches to a CLAIM, not to a write. Opening a run on the first source
- * mutation meant research that wrote a throwaway probe script was gated like a
+ * Enforcement attaches to a CLAIM, not to a write (ADR-0017). Opening a run on the first
+ * source mutation meant research that wrote a throwaway probe script was gated like a
  * release — full suite, health gate, run_complete — which is not software delivery.
  * A write ARMS a run (it is remembered, and the blind-edit nudge still fires); a real
  * test run, an explicit `/asf` start or `run_complete` CLAIMS one, and the run adopts
