@@ -2,6 +2,9 @@
 /**
  * Worktrees as a mechanism, not a paragraph.
  *
+ * ADR-0016: every parallel flow runs in a worktree and a sandbox, and the orchestrator
+ * owns the worktree's lifecycle.
+ *
  * A flow needs an isolated checkout, and the orchestrator owns its lifecycle — because
  * a worker that dies must not leave a branch name nobody can reuse, and a checkout
  * nobody knows about.

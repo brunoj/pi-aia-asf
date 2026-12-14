@@ -117,8 +117,14 @@ export async function run() {
   chk("USABLE is a fraction of available memory", USABLE > 0 && USABLE < 1, String(USABLE));
   chk("MARGIN is above one", MARGIN > 1, String(MARGIN));
   const src = fs.readFileSync(path.join(REPO, "lib", "capacity.mjs"), "utf-8");
-  chk("no per-machine megabyte constant survives", !/DEFAULT_PER_FLOW_MB|DEFAULT_MAX_FLOWS/.test(src));
-  chk("no per-machine pressure threshold survives", !/CPU_PRESSURE_BUSY|CPU_PRESSURE_WARM/.test(src));
+  // A DEFINITION, not a mention: the module explains in prose why these constants were
+  // removed, and a bare substring match failed on that explanation — the guard would
+  // have forced the reason out of the file to stay green, which is the opposite of what
+  // it is for. ADR-0016 is the decision this guards.
+  const defined = (name) => new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?(?:const|let|var)\\s+${name}\\b`).test(src);
+  chk("no per-machine megabyte constant is defined", !defined("DEFAULT_PER_FLOW_MB") && !defined("DEFAULT_MAX_FLOWS"));
+  chk("no per-machine pressure threshold is defined", !defined("CPU_PRESSURE_BUSY") && !defined("CPU_PRESSURE_WARM"));
+  chk("NON-TRIGGER: explaining why a constant was removed is allowed", /DEFAULT_PER_FLOW_MB/.test(src) && !defined("DEFAULT_PER_FLOW_MB"));
 
   console.log("=== 7. maxFlows is a ceiling, not a substitute for measuring ===");
   const capped = flowsThatFit({ memAvailableMb: 32000, cpuCount: 16, calibration: calibration(838), maxFlows: 3 });
