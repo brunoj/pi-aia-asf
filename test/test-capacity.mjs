@@ -112,6 +112,15 @@ export async function run() {
   chk("an unreadable MemAvailable gives one flow", unknown.flows === 1, String(unknown.flows));
   chk("and the reason says it could not read", unknown.reasons.some((r) => /could not read/.test(r)), unknown.reasons.join(" | "));
 
+  // An unmeasured flow is not a free flow. A null or zero peak divides into an unbounded
+  // flow count, which is the worst possible answer: it says "run everything at once".
+  const unmeasured = flowsThatFit({ memAvailableMb: 8000, cpuCount: 8, calibration: calibration(null) });
+  chk("a calibration with no peak gives one flow", unmeasured.flows === 1, String(unmeasured.flows));
+  chk("and says the flow was never measured", unmeasured.reasons.some((r) => /no peak memory/.test(r)), unmeasured.reasons.join(" | "));
+  const zero = flowsThatFit({ memAvailableMb: 8000, cpuCount: 8, calibration: calibration(0) });
+  chk("a zero peak gives one flow, not infinity", zero.flows === 1, String(zero.flows));
+  chk("NON-TRIGGER: a real peak still fans out", flowsThatFit({ memAvailableMb: 8000, cpuCount: 8, calibration: calibration(500) }).flows > 1);
+
   console.log("=== 6. the constants are policy, not this machine ===");
   // If these ever become 700 / 4 / 50, the module has drifted back to hardcoding.
   chk("USABLE is a fraction of available memory", USABLE > 0 && USABLE < 1, String(USABLE));
@@ -199,6 +208,14 @@ export async function run() {
 
   const failing = await measureCommand(["node", "-e", "process.exit(3)"], { label: "test-fail", stdio: ["ignore", "ignore", "ignore"] });
   chk("a failing command reports its exit code", failing.code === 3, String(failing.code));
+
+  // A flow shorter than the sample interval used to report peakRssMb 0 with samples 0,
+  // and a 0 MB flow makes the probe compute an unbounded number of flows. The sampler
+  // now takes one sample immediately, so "too fast to sample" is measured, not zero.
+  const fast = await measureCommand(["node", "-e", ""], { label: "test-fast", stdio: ["ignore", "ignore", "ignore"] });
+  chk("a flow shorter than the interval is still sampled", fast.samples >= 1, String(fast.samples));
+  chk("and reports a real peak, not zero", fast.peakRssMb > 0, String(fast.peakRssMb));
+  chk("NON-TRIGGER: an unsampled flow reports null, never 0", fast.peakRssMb !== 0, String(fast.peakRssMb));
 
   console.log("=== 12. the shell caller gets one number ===");
   // run-parallel.sh defaults ASF_JOBS from this, so it must print a bare integer and

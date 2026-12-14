@@ -23,6 +23,7 @@ import {
   planSuites,
   recordSuite,
   resumeReport,
+  suiteTimeoutMs,
 } from "./resume.mjs";
 import { scratchDir } from "./scratch.mjs";
 import { homeStateDir } from "../lib/home.mjs";
@@ -159,6 +160,20 @@ chk("and it is the repo's hash", hashOut.out.trim() === repoHash(ROOT));
 chk("plan prints one suite per line", cli(["plan", "x.mjs", "y.mjs"]).out.trim().split("\n").length === 2);
 chk("status reports what it knows", /suites recorded green/.test(cli(["status"]).out));
 chk("an unknown mode is refused, not silently ignored", cli(["nonsense"]).code === 2);
+
+console.log("=== the timeout is measured, not guessed ===");
+// A fixed 120s killed test-store-audit (36s idle) under load 16, and test-worktree
+// measured 105s — one busy machine from the same fate. The limit catches a hang, and a
+// hang is infinite, so a multiple of the real cost catches it and leaves room.
+{
+  const cache = { suites: { slow: { ms: 36_000 }, fast: { ms: 400 }, unmeasured: {} } };
+  chk("a slow suite gets room beyond its measured cost", suiteTimeoutMs("slow", cache) > 36_000 * 3, String(suiteTimeoutMs("slow", cache)));
+  chk("a fast suite keeps the 120s floor", suiteTimeoutMs("fast", cache) === 120_000, String(suiteTimeoutMs("fast", cache)));
+  chk("an unmeasured suite keeps the floor", suiteTimeoutMs("unmeasured", cache) === 120_000, String(suiteTimeoutMs("unmeasured", cache)));
+  chk("a suite that is not in the cache at all keeps the floor", suiteTimeoutMs("absent", cache) === 120_000);
+  chk("NON-TRIGGER: the limit is never below the floor", suiteTimeoutMs("fast", cache, { floorMs: 5000 }) >= 5000);
+  chk("the CLI prints seconds, which is what timeout takes", /^\d+$/.test(cli(["timeout", "x.mjs"]).out.trim()));
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

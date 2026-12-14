@@ -226,31 +226,80 @@ machine's memory. The leak check then fails for **both**, because each sees the 
 unrelated write. A list of the resources you remembered to isolate is a hypothesis; a
 sandbox is structural.
 
+**The sandbox is universal.** pi-aia-asf is a factory for general software, so the
+mechanism cannot assume Node, npm, a lockfile, `test/setup.sh`, or a suite that needs no
+network. It takes a **flow spec** — what to run and what it needs — and a backend declares
+what it can provide. A flow that asks for something the backend cannot do is **refused
+with the reason**, never silently downgraded: a silent downgrade is a flow that passes
+here and fails where it matters, and nobody can tell which.
+
 ```bash
-node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs test <id> --memory 2500
+# create: the bootstrap is DECLARED, and runs on the host, once, with network
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs create <id> \
+  --bootstrap "npm ci" --bootstrap "bash test/setup.sh"
+
+# test: the command is REQUIRED, and runs in the sandbox
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs test <id> \
+  --command "npm test" --network none --memory 2500
 ```
 
-That runs the flow's suite in a **bubblewrap** sandbox: its own `/tmp`, no network, its
-own PID namespace, the host read-only, the worktree bound back writable, and a cgroup
-memory cap. bwrap is a 1.2 MB binary with no daemon and no image — it uses the host's own
-node, git and toolchain, and adds about 0.8 s of startup. Docker is available as
-`--backend docker` for the case where a different userland is genuinely needed, at the
-cost of a 329 MB image, a 153 MB daemon and 500 ms–2 s per flow. **If neither is
-available the command refuses**: a flow that is not isolated contaminates every other
-flow's tests, and the failure is attributed to the code under test.
+The spec is the whole interface:
+
+| field | meaning |
+|---|---|
+| `command` | what to run — **required**, because a default is a guess about a project this module has never seen |
+| `network` | `none` (default) · `host` · `isolated` |
+| `memoryMb` | a cgroup cap |
+| `image` | a container image — docker only, and **required** for docker: a universal default image does not exist, because a Python flow needs python and a Go flow needs go |
+| `mounts` | `--mount <host>:<guest>[:rw]`; `$CACHE` expands to the flow's private cache |
+| `env` | `--env K=V`; `$CACHE` expands here too |
+
+**Why `none` is the default.** It is the only default that surfaces a hidden network
+dependence instead of hiding it: a suite that quietly fetches passes on a machine with
+network and fails on one without, and the difference is invisible. A project with
+integration tests declares `host` or `isolated` — and that declaration is what makes the
+parallel-safety question visible.
+
+**Network is per flow, and two flows that both need it are not independent.** The policy
+is not "no network" — it is isolation. Two flows sharing a network namespace collide on
+fixed ports and on shared services:
+
+| policy | mechanism | parallel-safe? |
+|---|---|---|
+| `none` | bwrap `--unshare-net` | yes |
+| `host` | bwrap without `--unshare-net` | **no** — shared namespace and shared services |
+| `isolated` | docker, its own per-flow network | yes |
+
+bwrap can do `none` and `host` but **not** `isolated`: `slirp4netns` cannot attach to a
+bwrap netns on this machine (`setns(CLONE_NEWNET): Operation not permitted`). So a flow
+that needs network *and* isolation needs docker. Asking bwrap for `isolated` refuses with
+that reason rather than quietly handing the flow the host's network.
+
+**The bootstrap runs on the host, once, with network.** Installing dependencies is not the
+test: it happens at `create` time, which is what lets the sandbox run with no network at
+all and still work for a project that needs to install things. A failed bootstrap removes
+the worktree — a half-bootstrapped checkout is worse than none, because it looks runnable
+and is not. The error shows both streams: `python3 -m venv` reports its failure on stdout,
+so capturing only stderr produced an empty error.
+
+**The worktree is mounted at its real path, not `/workspace`.** A project's build, tests
+and config refer to absolute paths; a hardcoded `/workspace` breaks every one of them, and
+the breakage looks like a project bug.
 
 Three things a private `/tmp` breaks, and the fix for each:
 
-- **jiti's compile cache lives in `/tmp/jiti`.** A fresh `/tmp` recompiles every module
-  on every run: 1.6 s becomes 18.5 s. Each flow gets its own persistent cache directory
-  bound at `/tmp/jiti` — isolated from other flows, warm across its own runs.
-- **The suite calls npm** (`npm root -g` in `test-setup`, `npm pack` in
-  `test-packaging`), and npm writes into `~/.npm`, which is read-only in the sandbox
-  (EROFS). Each flow gets its own npm cache, and `PI_ROOT` is passed explicitly so
-  `setup.sh` never needs to ask npm anything.
-- **The measurement must run inside.** A host-side sampler sees the sandbox launcher
-  (29 MB), not the flow, so a sandboxed flow measured from outside looks free and the
-  capacity probe over-subscribes the machine.
+- **Compile caches live in `/tmp`.** jiti's is `/tmp/jiti`; a fresh `/tmp` recompiles
+  every module on every run (measured: 1.6 s becomes 18.5 s). Declare a mount from
+  `$CACHE` to the path the tool expects.
+- **Package managers write to `~/.npm`, `~/.cache/pip`, `~/.cargo`** — read-only in the
+  sandbox. Point them at `$CACHE` through `--env`.
+- **The measurement must run inside.** A host-side sampler sees the sandbox launcher, not
+  the flow, so a sandboxed flow measured from outside looks free and the capacity probe
+  over-subscribes the machine.
+
+The cache is bound at its **own path**, not at a fixed `/cache`: bwrap cannot create a
+mount point on a read-only root (`Can't mkdir /cache: Read-only file system`), and the
+host path already exists through the read-only bind.
 
 bwrap has no cgroups, so the memory cap comes from `systemd-run --user --scope`, which
 needs `Delegate=yes` on the user slice. Without it the properties are silently ignored —
@@ -264,22 +313,22 @@ not the real one.
 
 ### A worker's checkout must be bootstrapped, and the bootstrap is tested
 
-A fresh worktree has no `node_modules`, and for months that meant it could not run the
-suite at all — `test/setup.sh` linked three pi packages and the repo imports four, so
+A fresh worktree has no dependencies, and for months that meant this repo's suite could
+not run at all — `test/setup.sh` linked three pi packages and the repo imports four, so
 all 75 suites died with `Cannot find module '@earendil-works/pi-ai'`. This checkout hid
 it because an old `npm install` had left the package behind.
 
 ```bash
-node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs create <id>   # git worktree add --detach + npm ci + setup.sh
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs create <id> --bootstrap "npm ci"
 node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs list
 node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs remove <id>
 node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs prune
 ```
 
 Worktrees live in `~/.cache/asf/worktrees/<repo>/<id>`, **never `/tmp`** — `/tmp` is
-tmpfs, which is RAM, and a worktree is 4 MB of source plus 332 MB of `node_modules`.
-Putting that in tmpfs spends the exact resource the capacity probe is conserving. They
-are created **detached**, so no branch name is held.
+tmpfs, which is RAM, and a worktree is source plus a dependency tree. Putting that in
+tmpfs spends the exact resource the capacity probe is conserving. They are created
+**detached**, so no branch name is held.
 
 Run `asf_baseline` in that worktree **before** handing it to a worker: a suite that was
 already red must not be attributed to the work. And the orchestrator owns the lifecycle —

@@ -53,10 +53,11 @@ for t in $RUN; do
   echo "── $t ─────────────────────────────────────────"
   # Bounded per 06b Rule 15. Most are pure file/text assertions; the health
   # suite really spawns eslint/jscpd/madge on a fixture, so it gets more room.
-  limit=120
-  [ "$t" = "test-health-tools.mjs" ] && limit=300
-  [ "$t" = "test-code-health.mjs" ] && limit=300
-  [ "$t" = "test-code-health-ext.mjs" ] && limit=300
+  # The limit is measured, not guessed: 4x the suite's recorded cost, floor 120s. A fixed
+  # 120s killed test-store-audit (36s idle) under load 16, and test-worktree measured 105s
+  # — one busy machine from the same fate. The limit catches a HANG, and a hang is
+  # infinite, so a multiple of the real cost catches it while leaving a loaded box room.
+  limit=$(node "$HERE/resume.mjs" timeout "$t" 2>/dev/null || echo 120)
   started=$(date +%s%N)
   if timeout $limit node "$HERE/harness.mjs" "$ROOT" "$HERE/$t"; then
     code=0

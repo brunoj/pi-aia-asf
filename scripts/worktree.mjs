@@ -87,15 +87,17 @@ function dirExists(dir) {
 }
 
 /**
- * Create a worktree and make it runnable.
+ * Create a worktree and run its bootstrap.
  *
- * The bootstrap is the part that was broken for months: a fresh checkout has no
- * node_modules, and `test/setup.sh` linked three pi packages while the repo imports
- * four, so every suite died with `Cannot find module '@earendil-works/pi-ai'`. This
- * checkout hid it behind an old `npm install`. `npm ci` is the reproducible install
- * and it needs a lockfile in sync with the manifest.
+ * The bootstrap is DECLARED, not assumed. `npm ci` is right for a Node project and wrong
+ * for every other one — a Python flow needs `pip install -r requirements.txt`, a Go flow
+ * `go mod download`, a Rust flow `cargo fetch`. Hardcoding one of them made this tool
+ * work for exactly one repo, and pi-aia-asf is a factory for general software.
+ *
+ * The bootstrap runs on the HOST, once, with network. Installing dependencies is not the
+ * test: it happens here, which is what lets the sandbox run with no network at all.
  */
-function create(root, id, { bootstrap = true, ref = "HEAD" } = {}) {
+function create(root, id, { bootstrap = null, ref = "HEAD" } = {}) {
   if (!/^[A-Za-z0-9._-]+$/.test(id)) throw new Error(`invalid worktree id: ${id}`);
   const registry = loadRegistry(root);
   if (registry.worktrees[id] && dirExists(registry.worktrees[id].dir)) {
@@ -112,23 +114,24 @@ function create(root, id, { bootstrap = true, ref = "HEAD" } = {}) {
   const added = tryGit(root, ["worktree", "add", "--detach", dir, ref]);
   if (!added.ok) throw new Error(`could not create a worktree at ${dir}: ${added.out.slice(0, 300)}`);
 
-  const record = { dir, ref, createdAt: new Date().toISOString(), bootstrapped: false };
+  const record = { dir, ref, createdAt: new Date().toISOString(), bootstrapped: false, bootstrap: bootstrap || [] };
   registry.worktrees[id] = record;
   saveRegistry(root, registry);
 
-  if (!bootstrap) return record;
+  const steps = Array.isArray(bootstrap) ? bootstrap : bootstrap ? [bootstrap] : [];
+  if (!steps.length) return record;
 
-  try {
-    execFileSync("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund"], {
-      cwd: dir,
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: BOOTSTRAP_TIMEOUT_MS,
-    });
-    execFileSync("bash", ["test/setup.sh"], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], timeout: BOOTSTRAP_TIMEOUT_MS });
-  } catch (e) {
-    // A half-bootstrapped worktree is worse than none: it looks runnable and is not.
-    remove(root, id);
-    throw new Error(`bootstrap failed in ${dir}: ${String((e && e.stderr) || (e && e.message) || e).slice(0, 300)}`);
+  for (const step of steps) {
+    try {
+      execFileSync("bash", ["-c", step], { cwd: dir, stdio: ["ignore", "pipe", "pipe"], timeout: BOOTSTRAP_TIMEOUT_MS });
+    } catch (e) {
+      // A half-bootstrapped worktree is worse than none: it looks runnable and is not.
+      remove(root, id);
+      // Both streams: `python3 -m venv` reports its failure on STDOUT, so capturing only
+      // stderr produced an empty error and the operator had nothing to act on.
+      const detail = [e && e.stdout, e && e.stderr, e && e.message].filter(Boolean).join(" ").trim();
+      throw new Error(`bootstrap step failed in ${dir} (${step}): ${String(detail || "no output").slice(0, 400)}`);
+    }
   }
 
   record.bootstrapped = true;
@@ -208,13 +211,12 @@ function list(root) {
  * The sandbox itself lives in lib/sandbox.mjs: it is a mechanism with cases worth
  * testing (which backend, which binds, which cache), not a CLI concern.
  */
-function test(root, id, opts = {}) {
+function test({ root, id, spec, backend = "auto" }) {
   const registry = loadRegistry(root);
   const record = registry.worktrees[id];
   if (!record) throw new Error(`no worktree ${id} — create it first`);
   if (!dirExists(record.dir)) throw new Error(`worktree ${id} is registered at ${record.dir} but the directory is gone — run prune`);
-  if (!record.bootstrapped) throw new Error(`worktree ${id} was created with --no-bootstrap, so it has no node_modules`);
-  return runSandboxed(record.dir, id, opts);
+  return runSandboxed({ dir: record.dir, id, spec, backend });
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
@@ -224,12 +226,19 @@ function arg(name, fallback = null) {
   return at >= 0 ? process.argv[at + 1] : fallback;
 }
 
+/** Every occurrence of a repeatable flag, in order. */
+function all(name) {
+  const out = [];
+  for (let i = 0; i < process.argv.length; i++) if (process.argv[i] === name && process.argv[i + 1]) out.push(process.argv[i + 1]);
+  return out;
+}
+
 /** Each verb is its own function: a dispatcher that also does the work is where the
  *  cognitive complexity lives, and the verbs share nothing but the root. */
 const VERBS = {
   create(root, id) {
-    if (!id) throw new Error("usage: worktree.mjs create <id>");
-    const record = create(root, id, { bootstrap: !process.argv.includes("--no-bootstrap"), ref: arg("--ref", "HEAD") });
+    if (!id) throw new Error("usage: worktree.mjs create <id> --bootstrap <cmd> [--bootstrap <cmd>...]");
+    const record = create(root, id, { bootstrap: all("--bootstrap"), ref: arg("--ref", "HEAD") });
     console.log(JSON.stringify({ created: id, ...record }, null, 2));
     return 0;
   },
@@ -247,15 +256,20 @@ const VERBS = {
     return 0;
   },
   test(root, id) {
-    if (!id) throw new Error("usage: worktree.mjs test <id> [--command <cmd>] [--memory <mb>] [--image <img>]");
+    if (!id) throw new Error("usage: worktree.mjs test <id> --command <cmd> [--network none|host|isolated]");
     const memoryAt = process.argv.indexOf("--memory");
-    const result = test(root, id, {
-      backend: arg("--backend", "auto"),
+    const spec = {
+      command: arg("--command", null),
+      network: arg("--network", "none"),
       image: arg("--image", null),
-      command: arg("--command", "bash test/run-all.sh"),
       memoryMb: memoryAt >= 0 ? Number(process.argv[memoryAt + 1]) : null,
-      piRoot: arg("--pi-root", null),
-    });
+      mounts: all("--mount").map((m) => {
+        const [host, guest, mode] = m.split(":");
+        return { host, guest, mode };
+      }),
+      env: all("--env").map((e) => e.split("=")).reduce((acc, [k, ...v]) => ({ ...acc, [k]: v.join("=") }), {}),
+    };
+    const result = test({ root, id, spec, backend: arg("--backend", "auto") });
     console.log(JSON.stringify({ tested: id, ...result }, null, 2));
     return result.code === 0 ? 0 : 1;
   },
@@ -268,8 +282,10 @@ function main() {
   const run = VERBS[verb];
   if (!run) {
     console.error(
-      "usage: worktree.mjs <create|list|remove|prune|test> [id] [--root <dir>] [--no-bootstrap] [--ref <rev>] " +
-        "[--backend bwrap|docker|auto] [--command <cmd>] [--memory <mb>] [--image <img>] [--pi-root <dir>]",
+      "usage: worktree.mjs <create|list|remove|prune|test> [id] [--root <dir>] [--ref <rev>]\n" +
+        "  create <id> --bootstrap <cmd> [--bootstrap <cmd>...]\n" +
+        "  test <id> --command <cmd> [--network none|host|isolated] [--backend bwrap|docker|auto]\n" +
+        "            [--memory <mb>] [--image <img>] [--mount <host>:<guest>[:rw]] [--env K=V]",
     );
     return 2;
   }

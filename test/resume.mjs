@@ -130,6 +130,23 @@ export function orderByDuration(suites, cache) {
   return [...suites].sort((a, b) => ms(b) - ms(a) || a.localeCompare(b));
 }
 
+/**
+ * How long a suite may take before the runner kills it.
+ *
+ * A fixed 120 s is a guess, and it was wrong twice: `test-store-audit` takes 36 s on an
+ * idle machine and was killed at 120 s under load 16, and `test-worktree` measured 105 s
+ * — one busy machine away from the same fate. The limit exists to catch a HANG, not to
+ * enforce speed, and a hang is infinite, so a multiple of the measured cost catches it
+ * just as well while leaving a loaded machine room.
+ *
+ * The floor is 120 s (an unmeasured suite, or a fast one, keeps the old bar) and the
+ * multiplier is 4x. Measured cost comes from the resume cache, which already records it.
+ */
+export function suiteTimeoutMs(suite, cache, { floorMs = 120_000, multiplier = 4 } = {}) {
+  const measured = cache.suites?.[suite]?.ms || 0;
+  return Math.max(floorMs, Math.ceil(measured * multiplier));
+}
+
 /** The line a resumed run prints — it must not look like a full run. */
 export function resumeReport(plan, total) {
   if (plan.skip.length === 0) return "";
@@ -156,6 +173,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.stdout.write(plan.run.join("\n"));
   } else if (mode === "hash") {
     process.stdout.write(repoHash(root));
+  } else if (mode === "timeout") {
+    // Seconds, for `timeout` in run-all.sh.
+    process.stdout.write(String(Math.ceil(suiteTimeoutMs(rest[0], cache) / 1000)));
   } else if (mode === "durations") {
     process.stdout.write(orderByDuration(rest, cache).join("\n"));
   } else if (mode === "record") {
@@ -171,7 +191,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const green = entries.filter(([, v]) => v.ok).length;
     console.log(`${green}/${entries.length} suites recorded green (repo hash ${String(cache.hash || "none").slice(0, 12)})`);
   } else {
-    console.error("usage: resume.mjs plan <suite>... | hash | durations <suite>... | record <suite> <exit> [hash] [ms] | reset | status");
+    console.error("usage: resume.mjs plan <suite>... | hash | durations <suite>... | timeout <suite> | record <suite> <exit> [hash] [ms] | reset | status");
     process.exit(2);
   }
 }

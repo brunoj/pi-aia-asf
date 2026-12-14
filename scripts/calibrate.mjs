@@ -60,6 +60,17 @@ if (result.code !== 0) {
   process.exit(result.code === 0 ? 1 : result.code);
 }
 
+// An unmeasured flow is not a free flow. A flow that finished before it could be sampled
+// has no measured cost, and recording 0 would make the probe compute an unbounded number
+// of flows. Refuse rather than record a number that means nothing.
+if (!Number.isFinite(result.peakRssMb) || result.peakRssMb <= 0) {
+  console.error(
+    `calibration refused: the flow was never sampled (${result.samples} samples in ${result.wallSeconds}s). ` +
+      "An unmeasured flow is not a free flow — measure a flow that runs long enough to sample, or raise the sample rate.",
+  );
+  process.exit(1);
+}
+
 const after = pressureOf("cpu");
 const record = {
   measuredAt: new Date().toISOString(),

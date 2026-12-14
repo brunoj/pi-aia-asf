@@ -81,7 +81,7 @@ export async function run() {
   const env = { ASF_STATE_ROOT: state };
   try {
     console.log("=== 1. create makes a checkout that git knows about ===");
-    const made = cli(["create", "flow-a", "--root", root, "--no-bootstrap"], env);
+    const made = cli(["create", "flow-a", "--root", root], env);
     chk("create exits 0", made.code === 0, made.stderr);
     const record = JSON.parse(made.stdout);
     chk("it reports the directory", typeof record.dir === "string" && record.dir.length > 0, record.dir);
@@ -115,7 +115,7 @@ export async function run() {
     const afterPrune = JSON.parse(cli(["list", "--root", root], env).stdout);
     chk("and the registry is empty", afterPrune.length === 0, JSON.stringify(afterPrune));
 
-    const again = cli(["create", "flow-a", "--root", root, "--no-bootstrap"], env);
+    const again = cli(["create", "flow-a", "--root", root], env);
     chk("creating the same id again succeeds", again.code === 0, again.stderr);
     const againRecord = JSON.parse(again.stdout);
     chk("at the same path", againRecord.dir === record.dir, againRecord.dir);
@@ -131,7 +131,7 @@ export async function run() {
     // A named worktree holds its branch. Removing the directory does not release the
     // name, so the next create with that name fails with "a branch named X already
     // exists". Detached worktrees have no branch, which is why create uses --detach.
-    const named = cli(["create", "flow-b", "--root", root, "--no-bootstrap"], env);
+    const named = cli(["create", "flow-b", "--root", root], env);
     chk("create uses a detached HEAD", named.code === 0 && !JSON.parse(named.stdout).branch, named.stderr);
     const branches = git(root, ["branch", "--list"]);
     chk("no branch was created for the worktree", !branches.includes("flow-b"), branches);
@@ -140,10 +140,12 @@ export async function run() {
     // A half-bootstrapped worktree is worse than none: it looks runnable and is not.
     const badRoot = repo();
     try {
-      // No package-lock.json, so `npm ci` refuses — the bootstrap must fail and clean up.
-      const failed = cli(["create", "flow-c", "--root", badRoot], env);
+      // The bootstrap is declared, so a failing one is declared too. `false` is the
+      // smallest command that fails, and it proves the cleanup without needing a
+      // package manager to be wrong about anything.
+      const failed = cli(["create", "flow-c", "--root", badRoot, "--bootstrap", "false"], env);
       chk("a bootstrap that cannot run fails the create", failed.code !== 0, `exit ${failed.code}`);
-      chk("and says the bootstrap failed", /bootstrap failed/.test(failed.stderr), failed.stderr.trim().split("\n")[0]);
+      chk("and says the bootstrap failed", /bootstrap step failed/.test(failed.stderr), failed.stderr.trim().split("\n")[0]);
       const left = JSON.parse(cli(["list", "--root", badRoot], env).stdout);
       chk("no registration is left behind", left.length === 0, JSON.stringify(left));
     } finally {
@@ -151,7 +153,7 @@ export async function run() {
     }
 
     console.log("=== 8. bad input is refused, not half-done ===");
-    const badId = cli(["create", "../escape", "--root", root, "--no-bootstrap"], env);
+    const badId = cli(["create", "../escape", "--root", root], env);
     chk("an id with a path separator is refused", badId.code !== 0, `exit ${badId.code}`);
     chk("and the reason names the id", /invalid worktree id/.test(badId.stderr), badId.stderr.trim());
     const noVerb = cli(["--root", root], env);
@@ -162,7 +164,7 @@ export async function run() {
     // setup.sh linked three pi packages while the repo imports four, so all 75 suites
     // died with `Cannot find module '@earendil-works/pi-ai'`. This is the end-to-end
     // proof, and it costs one npm ci plus one fast suite.
-    const real = cli(["create", "real", "--root", REPO], env);
+    const real = cli(["create", "real", "--root", REPO, "--bootstrap", "npm ci --prefer-offline --no-audit --no-fund", "--bootstrap", "bash test/setup.sh"], env);
     if (real.code !== 0) {
       chk("a worktree of this repo bootstraps", false, real.stderr.trim().split("\n")[0]);
     } else {
