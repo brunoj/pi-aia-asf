@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.9] - 2026-12-14
+
 ### The skill told an agent to run commands that were not in the package
 
 `skills/aia-asf/references/06d-delegation.md` says to run
