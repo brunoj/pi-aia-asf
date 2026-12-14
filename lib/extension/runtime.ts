@@ -39,6 +39,17 @@ export interface RuntimeState {
   blindMutations: number;
   blindNudged: boolean;
   /**
+   * Source mutations made while no run was open.
+   *
+   * A write no longer opens a run — enforcement attaches to a delivery CLAIM (a test
+   * run, an explicit `/asf` start, `run_complete`), not to a file write. Research that
+   * writes a throwaway script and never tests or commits it is not software delivery,
+   * and opening a run for it made ASF gate questions and research as if they were
+   * releases. The mutations are kept here so the run that a real claim opens still
+   * knows what changed before it existed.
+   */
+  pendingMutations: Array<{ path: string | null; at: number }>;
+  /**
    * In-process mirror of the active run's `lastMutationAt`, kept so an exit
    * floor can ask "did a test run start after the last edit?" without a file
    * read on every tool call. Session-scoped on purpose, exactly like the suite
@@ -115,6 +126,8 @@ export interface RuntimeState {
    * a steer repeated every turn is how guidance stops being read.
    */
   backfillOffered: boolean;
+  /** The root the offer was made for: "no register" is a fact about ONE project. */
+  backfillRoot: string | null;
   /**
    * The project the run is ABOUT, remembered in-process: the git root of the most
    * recently touched file, or null before anything is touched. Every artifact that
@@ -143,6 +156,55 @@ export interface RuntimeState {
  * work, not to the run that happens to be open) and the re-anchor pacing counters
  * (they pace the session, not the run).
  */
+/**
+ * The run-scoped state, as a value.
+ *
+ * A run opened by a CLAIM is opened after the work that armed it: the agent read a
+ * decision, was steered on an unread one, or was offered a backfill BEFORE the run
+ * existed. Resetting here threw that away, so the same run steered twice on the same
+ * decision and offered the same register twice. The snapshot is what lets the run
+ * adopt what happened while it was being armed — and it is deliberately the same
+ * field list `resetRuntimeRun` clears, so the two cannot drift apart.
+ */
+export function snapshotRunScoped(): Record<string, unknown> {
+  return {
+    decisionsRead: [...runtime.decisionsRead],
+    decisionsSteered: [...runtime.decisionsSteered],
+    decisionsCited: [...runtime.decisionsCited],
+    decisionsRecorded: [...runtime.decisionsRecorded],
+    decisionsSuperseded: [...runtime.decisionsSuperseded],
+    decisionsRecordedText: runtime.decisionsRecordedText,
+    backfillOffered: runtime.backfillOffered,
+    backfillRoot: runtime.backfillRoot,
+    browserCalls: [...runtime.browserCalls],
+    blindMutations: runtime.blindMutations,
+    blindNudged: runtime.blindNudged,
+    steerFires: { ...runtime.steerFires },
+    reanchorsThisRun: runtime.reanchorsThisRun,
+    standardsOffered: new Set(runtime.standardsOffered),
+    standardsSteers: runtime.standardsSteers,
+  };
+}
+
+/**
+ * Restore a snapshot taken before `resetRuntimeRun`.
+ *
+ * `decisions: false` skips the decision state, which follows the ROOT rather than the
+ * run (see `noteMeasureRoot`): ids are per-project, so a decision read in one checkout
+ * must never look read in another. Everything else belongs to the run that was armed.
+ */
+export function restoreRunScoped(snap: Record<string, unknown>, opts: { decisions?: boolean } = {}): void {
+  if (opts.decisions === false) {
+    const {
+      decisionsRead, decisionsSteered, decisionsCited, decisionsRecorded,
+      decisionsSuperseded, decisionsRecordedText, ...rest
+    } = snap;
+    Object.assign(runtime, rest);
+    return;
+  }
+  Object.assign(runtime, snap);
+}
+
 export function resetRuntimeRun(): void {
   runtime.decisionsRead = [];
   runtime.decisionsSteered = [];
@@ -152,6 +214,7 @@ export function resetRuntimeRun(): void {
   runtime.decisionsRecordedText = "";
   runtime.browserCalls = [];
   runtime.backfillOffered = false;
+  runtime.backfillRoot = null;
   runtime.blindMutations = 0;
   runtime.blindNudged = false;
   runtime.steerFires = {};
@@ -202,6 +265,7 @@ export const runtime: RuntimeState = {
   lastReanchorAt: 0,
   blindMutations: 0,
   blindNudged: false,
+  pendingMutations: [],
   lastMutationAt: 0,
   lastObservableMutationAt: 0,
   touchedFiles: [],
@@ -219,6 +283,7 @@ export const runtime: RuntimeState = {
   decisionsRecordedText: "",
   /** One backfill offer per run — an empty register is offered, never nagged about. */
   backfillOffered: false,
+  backfillRoot: null,
   measureRoot: null,
   browserCalls: [],
 };

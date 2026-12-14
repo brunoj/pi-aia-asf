@@ -7,6 +7,67 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ASF demanded a full release ceremony for a throwaway probe script
+
+Enforcement attached to the first source mutation. Writing one `.mjs` probe file — the
+kind of thing research produces and deletes — opened a governed run, and the run then
+wanted a full suite, a health verdict, browser evidence and `run_complete`. That is the
+strictness for shipping software, applied to a question.
+
+A write no longer opens a run. It **arms** one: the mutation is remembered, and the
+blind-edit nudge still fires so an agent that edits without testing hears about it. A run
+opens when something **claims** a deliverable — a real test-suite run, an explicit `/asf`
+start, or `run_complete` — and the run adopts what was armed before it existed, so the
+gate still judges the edits that preceded the claim.
+
+Four defects surfaced while making the claim path carry the same weight as the write path:
+
+- The run's mutation clock was stamped `now` at open, so a green suite that started
+  *before* the run opened looked older than the edit it had just proved, and the gate
+  demanded a test that had already happened. The clock is now the earliest adopted edit.
+- `state.sourceMutated` was never set when adopting, so the gate read `false` and skipped
+  every source-dependent floor — the decision gaps, the store check. A run opened by a
+  claim looked like a run that had touched nothing.
+- Opening a run reset the runtime, throwing away what the agent did while arming it: the
+  same run steered twice on the same decision and offered the same register twice. The
+  run now adopts the snapshot — but the decision state only when the root matches, because
+  decision ids are per-project and a read in one checkout must never look read in another.
+- The backfill offer was per session rather than per project, so a session that moved to
+  another project never heard about its missing register.
+
+`observeActivation` moved to `lib/extension/handlers/activation.ts` and the run card to
+`lib/extension/run-card.ts`; both files had outgrown the limit ASF enforces on everyone
+else.
+
+### The sandbox was written for this repo
+
+`lib/sandbox.mjs` hardcoded `npm ci`, `/workspace`, `/tmp/jiti` and this repo's measure
+script. A sandbox for a software factory has to run any project: any language, any test
+command, any bootstrap, with or without network.
+
+A flow is now a **spec** — `command` (required, no default: a default is a guess about a
+project this module has never seen), `network`, `memoryMb`, `image`, `mounts`, `env` —
+against a **backend capability model**. bwrap does `none` and `host`; docker adds
+`isolated` and a different userland. A capability the backend lacks is refused with the
+reason, never silently downgraded. The bootstrap is declared (`--bootstrap`, repeatable)
+and runs on the host with network, which is what lets the test run with none at all. The
+worktree is mounted at its real path, so a project's absolute paths mean the same thing
+inside and outside.
+
+Proven on a stdlib-only Python project: `create --bootstrap "echo bootstrapped > .bootstrapped"`
+then `test --command "python3 test_math.py"` — three tests green, network blocked, 0.4 s.
+
+Bugs this surfaced, all fixed: `pickBackend("none")` threw instead of returning the
+sentinel; bwrap cannot create a mount point on a read-only root, so the cache is bound at
+its own path; a flow shorter than the sampling interval reported `peakRssMb: 0` and would
+have computed unbounded flows (an unmeasured flow is not a free flow); a bootstrap failure
+reported on stdout produced an empty error.
+
+### Suite timeouts are measured, not guessed
+
+`test-store-audit.mjs` takes 36 s idle and was killed at 120 s under load. The limit is now
+4× the recorded cost with a 120 s floor: the limit catches a hang, and a hang is infinite.
+
 ## [0.24.9] - 2026-12-14
 
 ### The skill told an agent to run commands that were not in the package

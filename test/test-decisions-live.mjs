@@ -86,6 +86,18 @@ export async function run({ events }) {
     for (const fn of on("tool_call")) out = (await fn({ toolName, input, toolCallId: id })) || out;
     return out;
   };
+  const toolResult = async (id, content, isError = false) => {
+    for (const fn of on("tool_result")) await fn({ toolCallId: id, content, isError });
+  };
+  /**
+   * A delivery claim: a real test run. Enforcement attaches to this, not to a bare
+   * write — a write only arms the run, so a fixture that stops at the write has no
+   * run, no card and no gate.
+   */
+  const claim = async (tag) => {
+    await toolCall("bash", { command: "bash test/run-all.sh" }, tag);
+    await toolResult(tag, "3 failed", true);
+  };
   const settle = async (entries = []) => {
     let out;
     for (const fn of on("agent_before_settle")) {
@@ -119,6 +131,7 @@ export async function run({ events }) {
     fs.writeFileSync(path.join(p.decisionsDir, "0001-boundary.md"), record("ADR-0001", "never import from lib/gates into lib/extension", "src/**"));
 
     await toolCall("write", { path: "src/a.ts", content: "export const a = 1;\n" });
+    await claim("dl-1");
     const first = await settleAll([]);
     const card = textOf(first?.entries, "asf-run-card");
     chk("the run card carries the decision index", /decisions in force/i.test(card), card.split("\n").find((l) => l.includes("ADR-0001")) || "no line");
@@ -221,6 +234,7 @@ export async function run({ events }) {
     fs.writeFileSync(path.join(q.decisionsDir, "0001-off.md"), record("ADR-0001", "governed but not enforced", "src/**"));
     q.write(".asf/config.json", JSON.stringify({ "gate.decisions.read_before_edit": false, "gate.decisions.inject": false }));
     await toolCall("write", { path: "src/a.ts", content: "export const a = 1;\n" });
+    await claim("dl-2");
     const off = await settleAll([]);
     // The switch turns off the STEER BEFORE THE EDIT, not the completion floor: the
     // run still changed governed code it never read, and `gate.decisions.at_settle`
@@ -229,7 +243,7 @@ export async function run({ events }) {
     // project made this project's ADR-0001 look read.
     chk("read_before_edit=false: no read steer before the edit", !/before the edit/.test(textOf(off?.entries, "asf-steer")));
     chk("but the completion floor still asks for the decision it never read",
-      /ADR-0001 govern\(s\) files this run changed and was never read this run/.test(textOf(off?.entries, "asf-completion-gate")));
+      /ADR-0001 govern\(s\) files this run changed and was never read this run/.test(textOf(off?.entries, "asf-completion-gate")), textOf(off?.entries, "asf-completion-gate").slice(0,300));
     chk("inject=false: the card carries no decision block", !/decisions in force/.test(textOf(off?.entries, "asf-run-card")));
     q.cleanup();
 

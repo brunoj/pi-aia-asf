@@ -88,10 +88,16 @@ const RECOVERED = {
 
 export async function run({ events, invokeCommand }) {
   const on = (ev) => events.filter((e) => e.ev === ev).map((e) => e.fn);
-  const toolCall = async (toolName, input) => {
+  const toolCall = async (toolName, input, id) => {
+    // The id must be the caller's when it supplies one: `tool_result` is matched to the
+    // call by id, so a generated id meant a suite run's result never reached its call.
+    const toolCallId = id || `tc-${Math.random()}`;
     let out;
-    for (const fn of on("tool_call")) out = (await fn({ toolName, input, toolCallId: `tc-${Math.random()}` })) || out;
+    for (const fn of on("tool_call")) out = (await fn({ toolName, input, toolCallId })) || out;
     return out;
+  };
+  const toolResult = async (id, content, isError = false) => {
+    for (const fn of on("tool_result")) await fn({ toolCallId: id, content, isError });
   };
   const settleAll = async () => {
     const log = [];
@@ -113,6 +119,15 @@ export async function run({ events, invokeCommand }) {
   const touch = async (p2, rel, content = "export const x = 1;\n") => {
     p2.write(rel, content);
     await toolCall("write", { path: rel, content });
+  };
+  /**
+   * A delivery claim: a real test run. Enforcement attaches to this, not to a bare
+   * write — a write only arms the run, so a fixture that stops at the write tests a
+   * session with no run at all, and every offer under test would be correctly absent.
+   */
+  const claim = async (tag) => {
+    await toolCall("bash", { command: "bash test/run-all.sh" }, tag);
+    await toolResult(tag, "3 failed", true);
   };
 
   console.log("=== 1. what ASF can prove from the files alone ===");
@@ -271,6 +286,7 @@ export async function run({ events, invokeCommand }) {
     q.write("tsconfig.json", "{}");
     q.write("package.json", JSON.stringify({ name: "x", dependencies: { zod: "3" } }));
     await touch(q, "src/a.ts", "export const a = 1;\n");
+    await claim("bf-1");
     const first = await settleAll();
     chk("the first source write offers the backfill", /no decision register/.test(first.steers), first.steers.slice(0, 90));
     chk("the offer carries the candidate list", /- .*src\/a\.ts|package\.json|tsconfig/.test(first.steers) || /Where to look/.test(first.steers));
@@ -280,7 +296,7 @@ export async function run({ events, invokeCommand }) {
     await toolCall("edit", { path: "src/a.ts", content: "export const a = 2;\n" });
     const second = await settleAll();
     const offers = (first.steers + second.steers).match(/no decision register/g) || [];
-    chk("and it is offered ONCE per run, not once per write", offers.length === 1, `${offers.length} offers`);
+    chk("and it is offered ONCE per run, not once per write", offers.length === 1, `${offers.length} offers | FIRST=${first.steers.slice(0,300)} || SECOND=${second.steers.slice(0,300)}`);
 
     console.log("=== 5. the agent writes the records; ASF does not invent them ===");
     const dec = tool("asf_decisions");
@@ -347,6 +363,7 @@ export async function run({ events, invokeCommand }) {
       // And it must not SPEND the run's one offer: a write that really is in the
       // project still has to get it.
       await touch(sc, "src/a.ts", "export const a = 1;\n");
+      await claim("bf-2");
       const sn = await settleAll();
       chk("and the scratch write did not spend the offer a real source write still gets",
         /no decision register/.test(sn.steers), sn.steers.slice(0, 100) || "(no steer)");
@@ -361,11 +378,13 @@ export async function run({ events, invokeCommand }) {
     try {
       for (const fn of on("session_start")) await fn({}, { getModel: () => ({ contextWindow: 200_000 }) });
       await touch(r, "src/a.ts", "export const a = 1;\n");
+      await claim("bf-3");
       const one = await settleAll();
       chk("first run in a fresh project is offered", /no decision register/.test(one.steers));
       // Abort ends the run; the next source write opens a new one, which must be offered again.
       await invokeCommand("asf", "abort");
       await touch(r, "src/z.ts", "export const z = 1;\n");
+      await claim("bf-4");
       const two = await settleAll();
       chk("the NEXT run is offered too (per-run, not per-session)", /no decision register/.test(two.steers), two.steers.slice(0, 80) || "no offer on the second run");
     } finally {
@@ -403,6 +422,7 @@ clearer folders
 `);
       for (const fn of on("session_start")) await fn({}, { getModel: () => ({ contextWindow: 200_000 }) });
       await touch(s, "src/a.ts", "export const a = 1;\n");
+      await claim("bf-5");
       const got = await settleAll();
       chk("an existing register means no backfill offer", !/no decision register/.test(got.steers), got.steers.slice(0, 80));
       // The card is rendered when a run opens, so the register has to exist first. This is

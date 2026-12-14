@@ -90,9 +90,23 @@ function credentialGap(p) {
 export async function run({ events, invokeCommand, hostTools }) {
   const on = (ev) => events.filter((e) => e.ev === ev).map((e) => e.fn);
   const toolCall = async (toolName, input) => {
+    // `toolCallId` is the field the handlers key on; `id` alone left the pending suite
+    // run keyed by a timestamp, so its result never matched and no run ever opened.
     let out;
-    for (const fn of on("tool_call")) out = await fn({ type: "tool_call", toolName, input, id: "c1" });
+    for (const fn of on("tool_call")) out = await fn({ type: "tool_call", toolName, input, id: "c1", toolCallId: "c1" });
     return out;
+  };
+  const toolResult = async (id, content, isError = false) => {
+    for (const fn of on("tool_result")) await fn({ toolCallId: id, content, isError });
+  };
+  /**
+   * A delivery claim: a real test run. Enforcement attaches to this, not to a bare
+   * write — a write only arms the run, so a fixture that stops at the write has no
+   * run, no gate and no park site to drive.
+   */
+  const claimDelivery = async (tag) => {
+    await toolCall("bash", { command: "bash test/run-all.sh" }, tag);
+    await toolResult("c1", "3 failed", true);
   };
   const settle = async (entries = []) => {
     let out;
@@ -197,6 +211,7 @@ export async function run({ events, invokeCommand, hostTools }) {
       await toolCall("bmx_claim", { ticket_id: "bmx-777" });
 
       await toolCall("edit", { path: "src/a.ts", content: "export const A = 1;\n" });
+      await claimDelivery("ic-1");
       credentialGap(p);
 
       let parkEntry = null;
@@ -216,6 +231,7 @@ export async function run({ events, invokeCommand, hostTools }) {
       hostTools.length = 0;
       await invokeCommand("asf", "abort");
       await toolCall("edit", { path: "src/b.ts", content: "export const B = 1;\n" });
+      await claimDelivery("ic-2");
       credentialGap(p);
       let fallback = null;
       for (let i = 0; i < 6 && !fallback; i++) {

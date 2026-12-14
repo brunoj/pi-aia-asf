@@ -10,6 +10,7 @@ import { readPath } from "../../home.mjs";
 import { loadState, saveState, archiveRun } from "../state.ts";
 import { measureRootFor, newRunId } from "../run.ts";
 import { __resetRefusals } from "../../gates/refusals.mjs";
+import { runtime } from "../runtime.ts";
 
 export interface PhaseChange {
   phase: AsfPhase;
@@ -29,6 +30,11 @@ export async function setPhase(ctx: ExtensionCommandContext, change: PhaseChange
     // false in the code and how one run could be archived twice with two different shapes.
     archiveRun(state, state.current, { by: "phase-none" });
     state.current = null;
+    // A closed run's per-run flags are spent. The backfill offer is per run, so the
+    // next run must be offered again — leaving the flag set made the offer once per
+    // SESSION, which is the bug the reset in openAutoRun exists to prevent.
+    runtime.backfillOffered = false;
+    runtime.backfillRoot = null;
   } else {
     if (!state.current) {
       state.current = {

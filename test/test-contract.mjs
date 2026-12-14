@@ -56,8 +56,21 @@ chk("it says it is guidance, not a stop", /Guidance, not a stop/.test(a));
 // ── live: the real session_compact handler ────────────────────────────────────
 export async function run({ events, loadTs, invokeCommand }) {
   const on = (ev) => events.filter((e) => e.ev === ev).map((e) => e.fn);
-  const toolCall = async (toolName, input) => {
-    for (const fn of on("tool_call")) await fn({ toolName, input, toolCallId: `tc-${Math.random()}` });
+  const toolCall = async (toolName, input, id) => {
+    const toolCallId = id || `tc-${Math.random()}`;
+    for (const fn of on("tool_call")) await fn({ toolName, input, toolCallId });
+  };
+  const toolResult = async (id, content, isError = false) => {
+    for (const fn of on("tool_result")) await fn({ toolCallId: id, content, isError });
+  };
+  /**
+   * A delivery claim: a real test run. Enforcement attaches to this, not to a bare
+   * write — a write only arms the run, so a fixture that stops at the write has no
+   * run and the contract is correctly not restated.
+   */
+  const claim = async (tag) => {
+    await toolCall("bash", { command: "bash test/run-all.sh" }, tag);
+    await toolResult(tag, "3 failed", true);
   };
   const compact = async () => { for (const fn of on("session_compact")) await fn({}); };
   const settle = async () => {
@@ -77,6 +90,7 @@ export async function run({ events, loadTs, invokeCommand }) {
     console.log("=== 4. a compaction delivers the contract exactly once ===");
     fs.writeFileSync(path.join(root, "src/a.ts"), "export const a = 1;\n");
     await toolCall("write", { path: "src/a.ts", content: "export const a = 1;\n" });
+    await claim("ct-1");
     await settle(); // drain the activation card/steer
     await compact();
     const first = await settle();

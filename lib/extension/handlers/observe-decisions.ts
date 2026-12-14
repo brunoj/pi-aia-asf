@@ -95,13 +95,18 @@ function noteCitations(toolName: string, input: Input, records: DecisionRecord[]
  * would be a run that never closes. ASF reports; only the agent writes a record.
  */
 function offerBackfill({ target, root, records, config }: { target: string | null; root: string | null; records: DecisionRecord[]; config: Record<string, unknown> }): void {
-  if (!target || runtime.backfillOffered || !SOURCE.test(target)) return;
+  if (!target || !SOURCE.test(target)) return;
+  // Per PROJECT, not per session: the offer says "this project has no register", and a
+  // session that moves to another project was never offered anything about it. The
+  // flag is still reset when a run opens, so a new run is offered again.
+  if (runtime.backfillOffered && runtime.backfillRoot === root) return;
   // The offer asserts "this run is changing code in THIS project", so the file being
   // changed has to live inside the project being described. A write to a scratch file
   // (/tmp/x.mjs) from a session whose workspace is a non-repo $HOME resolved to that
   // $HOME, and the agent was told to adopt ADRs from an unrelated checkout under it.
   if (!root || !abspath(target).startsWith(abspath(root) + "/")) return;
   runtime.backfillOffered = true;
+  runtime.backfillRoot = root;
   if (records.length > 0 || !hasSource(root)) return;
   const cfg = config || {};
   const foreign = findForeignAdrs(root, cfg);

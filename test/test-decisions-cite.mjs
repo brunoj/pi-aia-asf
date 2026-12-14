@@ -58,6 +58,18 @@ export async function run({ events }) {
     for (const fn of on("tool_call")) out = (await fn({ toolName, input, toolCallId: id })) || out;
     return out;
   };
+  const toolResult = async (id, content, isError = false) => {
+    for (const fn of on("tool_result")) await fn({ toolCallId: id, content, isError });
+  };
+  /**
+   * A delivery claim: a real test run. Enforcement attaches to this, not to a bare
+   * write — a write only arms the run, so a fixture that stops at the write has no
+   * run and no gate to judge.
+   */
+  const claim = async (tag) => {
+    await toolCall("bash", { command: "bash test/run-all.sh" }, tag);
+    await toolResult(tag, "3 failed", true);
+  };
   const settle = async () => {
     let out;
     for (const fn of on("agent_before_settle")) {
@@ -80,6 +92,7 @@ export async function run({ events }) {
 
     console.log("=== 1. a parameter that names a decision is not a citation ===");
     await toolCall("write", { path: "src/a.ts", content: "export const a = 1;\n" });
+    await claim("dc-1");
     // Reading the record satisfies the READ floor, so the only thing left open is
     // the citation gap — the assertion cannot pass on the read gap's wording.
     const decTool = tool("asf_decisions");

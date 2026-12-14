@@ -11,6 +11,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { deriveSuiteRun } from "../../gates/suite-runs.mjs";
 import { appendEvidence, reportGateError } from "../evidence.ts";
 import { pendingSuiteRuns, pendingCleanRoom, suiteRuns } from "../gate-state.ts";
+import { openAutoRun } from "../run.ts";
 import { runtime } from "../runtime.ts";
 
 type ResultEvent = { toolCallId?: unknown; content?: unknown; isError?: boolean };
@@ -19,7 +20,7 @@ function outputOf(content: unknown): string {
   return typeof content === "string" ? content : JSON.stringify(content ?? "");
 }
 
-function completeSuiteRun(event: ResultEvent, pending: Record<string, unknown>): void {
+async function completeSuiteRun(event: ResultEvent, pending: Record<string, unknown>): Promise<void> {
   const startedAt = typeof pending._startedAt === "number" ? pending._startedAt : Date.now();
   const derived = deriveSuiteRun(String(pending.command || ""), {
     exitCode: event.isError ? 1 : 0,
@@ -35,6 +36,15 @@ function completeSuiteRun(event: ResultEvent, pending: Record<string, unknown>):
   // P6: any real test run ends the blind stretch.
   runtime.blindMutations = 0;
   runtime.blindNudged = false;
+  // A test run is a CLAIM: it says "this is a deliverable, and here is its proof". That
+  // is what opens a run now — a bare write only arms one. Research that writes a probe
+  // script and never runs the project's suite never makes this claim, so it is never
+  // gated. The run adopts the mutations that preceded it (openAutoRun does that), so the
+  // gate still sees edits older than the green it is judging.
+  if (runtime.pendingMutations.length > 0) {
+    const last = runtime.pendingMutations[runtime.pendingMutations.length - 1];
+    await openAutoRun("test-run", last ? last.path : null);
+  }
   suiteRuns.push({
     at: startedAt,
     scope: derived.scope,
@@ -65,7 +75,7 @@ function completeCleanRoom(pending: { package: string; command: string; root?: s
 }
 
 export function registerToolResultHandler(pi: ExtensionAPI): void {
-  pi.on("tool_result", (event) => {
+  pi.on("tool_result", async (event) => {
     try {
       const ev = event as ResultEvent;
       const id = String(ev.toolCallId || "");
@@ -77,7 +87,7 @@ export function registerToolResultHandler(pi: ExtensionAPI): void {
       const pending = pendingSuiteRuns.get(id);
       if (!pending) return undefined;
       pendingSuiteRuns.delete(id);
-      completeSuiteRun(ev, pending);
+      await completeSuiteRun(ev, pending);
       return undefined;
     } catch (e) {
       // Swallowing this one silently is how the publish floor becomes an

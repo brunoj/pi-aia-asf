@@ -10,11 +10,13 @@ import { dirname, resolve } from "node:path";
 import { isProjectRoot } from "../project.mjs";
 import { ensureHome } from "../home.mjs";
 import { cpus, loadavg } from "node:os";
-import { renderRunCard, cardSummary, CARD_CEILING_BYTES } from "../run-card.mjs";
+import { cardSummary, CARD_CEILING_BYTES } from "../run-card.mjs";
+import { cardFor, currentScale } from "./run-card.ts";
+export { cardFor, currentScale } from "./run-card.ts";
 import { ledger, suiteRuns, gateStats, resetRunScoped } from "./gate-state.ts";
 import { appendEvidence } from "./evidence.ts";
-import { loadState, saveState } from "./state.ts";
-import { runtime, resetRuntimeRun, noteMeasureRoot } from "./runtime.ts";
+import { noteTouch, loadState, saveState } from "./state.ts";
+import { runtime, resetRuntimeRun, restoreRunScoped, snapshotRunScoped, noteMeasureRoot } from "./runtime.ts";
 import { __resetRefusals } from "../gates/refusals.mjs";
 import { cardIndex, registerAt } from "../decisions/consult.mjs";
 import { hasSource } from "../decisions/backfill.mjs";
@@ -23,7 +25,7 @@ import type { AsfState } from "./types.ts";
 // Root resolution lives in its own module (0.21.11); re-exported so the one import
 // a caller needs is still `run.ts`.
 export { projectOf, measureRootFor, isCredibleRoot, measureRootSync, measureRoot } from "./measure-root.ts";
-import { projectOf, measureRootFor } from "./measure-root.ts";
+import { projectOf, measureRootFor, measureRootSync } from "./measure-root.ts";
 
 export function newRunId(): string {
   return `run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -37,84 +39,6 @@ export function newRunId(): string {
  * a decision can never push the DoD list off the card. Titles are rules, so
  * three lines steer; that is the whole point of the format.
  */
-/**
- * Is this directory a project, or just where pi happened to be started?
- *
- * The card says "this project has no decision register". Saying that about
- * `$HOME` — a non-repo session workspace with unrelated checkouts under it —
- * told an agent to "adopt" five ADRs belonging to another project (and, before
- * 0.20.5, offered them as its own). A hint about the register only makes sense
- * where there is a project to have a register for.
- */
-function decisionBlock(root: string): string {
-  try {
-    if (!isProjectRoot(root)) return "";
-    const cfg = readProjectConfig(root);
-    if (cfg["gate.decisions.inject"] === false) return "";
-    const { records } = registerAt(root, cfg);
-    const lines = cardIndex(records, {
-      max: Number(cfg["gate.decisions.max_lines"]) || 3,
-      bytes: Number(cfg["gate.decisions.max_bytes"]) || 600,
-    });
-    if (!lines.length) {
-      // An empty register is not a defect, but it is invisible unless the card says so —
-      // and an agent that never sees it never backfills it. Offered, not demanded: the
-      // records have to be substantiated by whoever reads the code.
-      return hasSource(root) ? "\n(no decision register yet — asf_decisions action=bootstrap lists what to recover; 5 records is enough to start)" : "";
-    }
-    return `\ndecisions in force:\n${lines.map((l) => `  ${l}`).join("\n")}\n  (asf_decisions action=get before changing governed code)`;
-  } catch {
-    // A broken register is reported by the register's own checks; it must never
-    // be a reason for the card to disappear.
-    return "";
-  }
-}
-
-/** Standards ASF pointed at this run, split into read and still-unread. */
-function standardsLine(): { read: string[]; unread: string[] } {
-  const offered = [...runtime.standardsOffered].sort();
-  if (offered.length === 0) return { read: [], unread: [] };
-  return {
-    read: offered.filter((r) => runtime.standardsConsulted.has(r)),
-    unread: offered.filter((r) => !runtime.standardsConsulted.has(r)),
-  };
-}
-
-export function cardFor(state: AsfState | null, nextStep?: string, remedy?: string): string {
-  if (!state) return "";
-  const openDod = (runtime.lastSettleDecision?.missing || []).slice(0, 6);
-  const step =
-    nextStep ||
-    // The observable clock, not the raw one: a change no test can observe does not
-    // make the suite stale, so the card must not tell the agent to re-run it.
-    (state.sourceMutated && !suiteRuns.some((r) => r.exitCode === 0 && (r.at ?? 0) >= (runtime.lastObservableMutationAt || state.lastMutationAt || 0))
-      ? "run the tests for what you changed, then the full suite"
-      : state.phase === "implementation"
-        ? "implement test-first; keep the suite green"
-        : `advance the ${state.phase} phase`);
-  const card = renderRunCard({
-    phase: state.phase,
-    // The scale the gate judges by, not the raw field: an unset scale is judged
-    // small, and a card that printed "unset" (or the raw value) while the gate held
-    // the run to another scale is how a stuck run became unreadable.
-    scale: currentScale(state),
-    workType: state.workType,
-    objective: state.objective,
-    openDod,
-    nextStep: step,
-    remedy,
-    filesTouched: state.filesTouched,
-    standards: standardsLine(),
-    sourceExcluded: sourceExclusions(measureRootFor(state)),
-    ticketId: state.ticketId,
-    auto: state.auto,
-    steers: state.steers,
-  }).text;
-  // The register follows the code (ADR-0005): the card must show the register the
-  // tool writes and the settle floor reads, not the session workspace's.
-  return card + decisionBlock(measureRootFor(state));
-}
-
 /**
  * Open an ASF run because software work was seen (P1). `small` is the floor that
  * auto-opened runs get — validation and evidence, not the plan/approval gates,
@@ -149,20 +73,69 @@ function freshRunState(trigger: string, path: string | null, now: string): AsfSt
   };
 }
 
-export async function openAutoRun(trigger: string, path: string | null): Promise<AsfState> {
-  const project = projectName();
-  const file = await loadState(project);
-  const now = new Date().toISOString();
-  // A new run gets its own backfill offer. The runtime is per-process, so without this
-  // the "one offer per run" the comment promises would silently be one per session —
-  // and a project opened twice would never hear about its missing register again.
+/**
+ * Adopt the mutations made before this run existed.
+ *
+ * A write no longer opens a run, so the run that a real CLAIM opens must still know
+ * what changed — otherwise the gate would see a clean run and a green suite that
+ * predates the edits it is judging.
+ *
+ * Returns the mutation clock: the EARLIEST adopted edit, not "now". A run opened by a
+ * test run is opened AFTER that run completed, so stamping `now` would make every green
+ * suite look older than the edit it just proved — and the gate would demand a test that
+ * had already happened.
+ */
+function adoptArmedMutations(state: AsfState): number {
+  const pending = runtime.pendingMutations.slice();
+  runtime.pendingMutations = [];
+  // The run changed source — that is why it exists. Without this the gate read
+  // `sourceMutated: false` and skipped every source-dependent floor (the decision gaps,
+  // the store check), so a run opened by a claim looked like a run that had touched
+  // nothing.
+  if (pending.length) state.sourceMutated = true;
+  let openedAt = 0;
+  for (const m of pending) {
+    if (m.path) noteTouch(state, m.path);
+    if (!openedAt || m.at < openedAt) openedAt = m.at;
+  }
+  return openedAt;
+}
+
+/**
+ * Reset the per-run runtime and point it at the root this run is about.
+ *
+ * Returns the snapshot of what the agent did while ARMING the run, and the root it was
+ * measured against, so the caller can adopt it once the run exists.
+ */
+function beginRun(path: string | null): { armed: Record<string, unknown> | null; armedRoot: string | null } {
+  // Captured BEFORE the reset: a run opened by a CLAIM is opened after the work that
+  // armed it. The agent may already have read a decision, been steered on an unread
+  // one, or been offered a backfill — and resetting here made the same run steer twice
+  // on the same decision and offer the same register twice.
+  const armed = runtime.pendingMutations.length > 0 ? snapshotRunScoped() : null;
+  // The root the armed work was measured against. `null` means nothing was measured
+  // yet, so the state the agent built up belongs to the root this run is about to adopt.
+  const armedRoot = runtime.measureRoot;
   // A run is the unit the gates judge, so it is the unit the state resets on. Without
   // this, a decision cited in the previous run satisfied this one's decision floor.
   resetRuntimeRun();
   resetRunScoped();
   runtime.measureRoot = null;
-  noteMeasureRoot(path ? projectOf(path, runRoot()) ?? null : null);
+  // `projectOf` returns null for a path it cannot resolve against the workspace (a
+  // relative path in a non-repo directory), and `noteMeasureRoot(null)` is a no-op —
+  // so the run opened with NO root, and the decision state from the previous checkout
+  // was restored into it. The fallback is the same one `observeActivation` uses.
+  noteMeasureRoot(path ? projectOf(path, runRoot()) ?? measureRootSync() : null);
+  return { armed, armedRoot };
+}
+
+export async function openAutoRun(trigger: string, path: string | null): Promise<AsfState> {
+  const project = projectName();
+  const file = await loadState(project);
+  const now = new Date().toISOString();
+  const { armed, armedRoot } = beginRun(path);
   const state = freshRunState(trigger, path, now);
+  const openedAt = adoptArmedMutations(state);
   file.current = state;
   // The home is created when a run opens, not when a file is first needed: the
   // `.gitignore` inside it must exist before the first telemetry write, or the
@@ -172,9 +145,16 @@ export async function openAutoRun(trigger: string, path: string | null): Promise
   } catch {
     /* a read-only project must not stop a run from opening */
   }
+  // Both clocks, set BEFORE the save: `runtime` is the in-process mirror, `state` is what
+  // the gate reads — and the gate re-reads it from disk, so a value assigned after
+  // saveState never reaches it. Setting only the mirror left the run's own clock at
+  // "now", so a green suite that started before the run opened looked older than the
+  // edit it had just proved.
+  runtime.lastMutationAt = openedAt || Date.now();
+  state.lastMutationAt = runtime.lastMutationAt;
   await saveState(project, file);
   __resetRefusals();
-  runtime.lastMutationAt = Date.now();
+  if (armed) restoreRunScoped(armed, { decisions: armedRoot === null || armedRoot === runtime.measureRoot });
   // A run opens because source changed, so the suite must cover at least that much.
   // Setting the observable clock here is what lets 0 mean "not tracked" rather than
   // "nothing observable happened": without it the two are indistinguishable and the
@@ -281,12 +261,5 @@ export function numberConfig(config: Record<string, unknown>, key: string, fallb
  * the same process had done — and the card, which printed the raw field, said "small"
  * while the gate demanded standard's ceremony.
  */
-export function currentScale(state?: AsfState | null): "small" | "standard" | "major" {
-  // Compared as strings: "standard" is not an AsfScale today, but a state file may
-  // carry it (hand-edited, or written by a newer ASF), and it must keep its meaning.
-  const raw = String(state?.scale ?? "");
-  if (raw === "large") return "major";
-  if (raw === "standard") return "standard";
-  return "small";
-}
+
 

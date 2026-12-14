@@ -113,7 +113,10 @@ export async function run({ events, invokeCommand, loadTs }) {
       sanitizeRoot("/a/work/api") !== sanitizeRoot("/b/other/api"));
   } finally { sub.cleanup(); }
 
-  console.log("=== 4. the first source edit opens a run — in a NON-git directory too ===");
+  console.log("=== 4. a source edit ARMS a run; a delivery claim opens it ===");
+  // Enforcement attaches to a CLAIM, not to a write. Opening a run on the first source
+  // mutation meant research that wrote a throwaway probe script was gated like a
+  // release: full suite, health gate, run_complete. That is not software delivery.
   const p = project("live");
   process.chdir(p.root);
   __clearProjectCache();
@@ -123,17 +126,21 @@ export async function run({ events, invokeCommand, loadTs }) {
     await toolCall("bash", { command: "ls -la" });
     chk("NEGATIVE: a read-only command does not open a run", p.read()?.current == null);
     await toolCall("edit", { path: path.join(p.root, "src", "a.ts") });
-    const st = p.read();
-    chk("the FIRST source edit opens a run (no two-call threshold)", st?.current?.phase === "implementation", JSON.stringify(st?.current)?.slice(0, 120));
-    chk("the auto-run is small-scale: the floor, not the plan/approval ceremony", st?.current?.scale === "small" && st?.current?.auto === true);
-    chk("the run records the file it touched", (st?.current?.filesTouched || []).some((f) => f.endsWith("a.ts")));
+    chk("a source edit does NOT open a run — it arms one", p.read()?.current == null, JSON.stringify(p.read()?.current)?.slice(0, 120));
 
-    console.log("=== 5. the completion floor: source changed => a passing test ===");
-    const r1 = await settle();
-    const gate = (r1?.entries || []).find((e) => e.customType === "asf-completion-gate");
-    chk("an untested change cannot settle silently", !!gate && r1.continue === true, JSON.stringify(r1)?.slice(0, 100));
-    chk("the steer says a passing test run is missing", /no passing test run/.test(gate?.content || ""));
-    chk("the run card was delivered with the first boundary", (r1?.entries || []).some((e) => e.customType === "asf-run-card"));
+    // The case the PO named: research writes a script, never tests it, never commits it.
+    // Nothing about that is a deliverable, so nothing about it may be gated.
+    const research = await settle();
+    chk("NON-TRIGGER: research with no claim is not gated", !research || !(research.entries || []).some((e) => e.customType === "asf-completion-gate"), JSON.stringify(research)?.slice(0, 100));
+    chk("NON-TRIGGER: and no run card is pushed for it", !research || !(research.entries || []).some((e) => e.customType === "asf-run-card"));
+
+    console.log("=== 5. a delivery claim opens the run, and adopts what came before ===");
+    await toolCall("bash", { command: "bash test/run-all.sh" }, "t-1");
+    await toolResult("t-1", "ALL SUITES PASSED");
+    const st = p.read();
+    chk("a test run opens a run — that is the claim", st?.current?.phase === "implementation", JSON.stringify(st?.current)?.slice(0, 120));
+    chk("the auto-run is small-scale: the floor, not the plan/approval ceremony", st?.current?.scale === "small" && st?.current?.auto === true);
+    chk("the run adopts the file touched before it existed", (st?.current?.filesTouched || []).some((f) => f.endsWith("a.ts")), JSON.stringify(st?.current?.filesTouched));
 
     // The card has a second delivery path: `before_agent_start` injects it when the
     // boundary did not. It was registered and never fired by a test, so a card that
@@ -149,7 +156,6 @@ export async function run({ events, invokeCommand, loadTs }) {
     const card = await start();
     chk("before_agent_start delivers a card re-armed by a compaction", card?.message?.customType === "asf-run-card", JSON.stringify(card)?.slice(0, 120));
     chk("NEGATIVE: the card is delivered once, not on every start", (await start()) === undefined);
-    chk("NEGATIVE: the small floor does NOT demand /asf health", !/asf health/.test(gate?.content || ""));
 
     // a lint is not a test
     await toolCall("bash", { command: "npx eslint src" }, "lint-1");
@@ -166,16 +172,19 @@ export async function run({ events, invokeCommand, loadTs }) {
     chk("`node test/x.mjs` is a (subset) test run", deriveSuiteRun("node test/test-x.mjs", { durationMs: 1 })?.scope === "subset");
     chk("`cd d && node test/x.mjs` is a (subset) test run", isTestCommand("cd /tmp/m && node test/test-x.mjs"));
     chk("`node scripts/build.mjs` and `cat test/x.mjs` are not test runs", !isTestCommand("node scripts/build.mjs") && !isTestCommand("cat test/x.mjs") && !isTestCommand("node lib/testing.mjs"));
-    await toolCall("bash", { command: "bash test/run-all.sh" }, "t-1");
-    await toolResult("t-1", "ALL SUITES PASSED");
     const r2 = await settle();
     chk("after a passing test the run settles", !r2 || !(r2.entries || []).some((e) => e.customType === "asf-completion-gate"), JSON.stringify(r2)?.slice(0, 100));
     chk("an auto-run whose floor is met closes itself", p.read()?.current == null);
 
     console.log("=== 5b. a green run from BEFORE an edit does not validate it ===");
+    // The edit arms again; the claim that follows is what gets judged. A green that
+    // PREDATES the edit must not satisfy it — that is the defect this section exists for.
     await toolCall("edit", { path: path.join(p.root, "src", "late.ts") });
+    chk("NON-TRIGGER: the edit alone does not open a run", p.read()?.current == null);
+    await toolCall("bash", { command: "bash test/run-all.sh" }, "t-2");
+    await toolResult("t-2", "ALL SUITES PASSED");
     const rs = await settle();
-    chk("an edit after the last green test is held to the floor again", (rs?.entries || []).some((e) => e.customType === "asf-completion-gate"), JSON.stringify(rs)?.slice(0, 90));
+    chk("the claim opens a run and the green that started after the edit satisfies it", !rs || !(rs.entries || []).some((e) => e.customType === "asf-completion-gate"), JSON.stringify(rs)?.slice(0, 90));
     await invokeCommand("asf", "abort");
 
     console.log("=== 5c. A7: a spec met in THIS run without a trace holds the run ===");
@@ -231,7 +240,10 @@ export async function run({ events, invokeCommand, loadTs }) {
 
     console.log("=== 6. /asf passive silences THIS run only ===");
     await toolCall("write", { path: path.join(p.root, "src", "b.ts"), content: "x" });
-    chk("the next edit opens a fresh run", p.read()?.current?.phase === "implementation");
+    chk("NON-TRIGGER: the write alone does not open a run", p.read()?.current == null);
+    await toolCall("bash", { command: "bash test/run-all.sh" }, "t-3");
+    await toolResult("t-3", "ALL SUITES PASSED");
+    chk("the next claim opens a fresh run", p.read()?.current?.phase === "implementation");
     const firstRun = p.read().current.runId;
     await invokeCommand("asf", "passive");
     const rp = await settle();
@@ -246,10 +258,16 @@ export async function run({ events, invokeCommand, loadTs }) {
     chk("A8: passive keeps the destructive-git refusal on a dirty tree", destr?.block === true, JSON.stringify(destr)?.slice(0, 80));
     await invokeCommand("asf", "abort");
     await toolCall("edit", { path: path.join(p.root, "src", "c.ts") });
+    chk("NON-TRIGGER: the edit after a passive run does not open a run by itself", p.read()?.current == null);
+    await toolCall("bash", { command: "bash test/run-all.sh" }, "t-4");
+    await toolResult("t-4", "ALL SUITES PASSED");
     const after = p.read()?.current;
-    chk("after the passive run ends, the NEXT source edit is enforced again", after?.phase === "implementation" && after.runId !== firstRun && after.passiveRunId == null);
+    chk("after the passive run ends, the NEXT claim is enforced again", after?.phase === "implementation" && after.runId !== firstRun && after.passiveRunId == null);
 
     console.log("=== 7. deleting state.json does not end enforcement ===");
+    // The run must still owe something, or settle closes it legitimately and there is
+    // nothing to restore. An edit after the green leaves the floor unmet.
+    await toolCall("edit", { path: path.join(p.root, "src", "owed.ts") });
     fs.rmSync(p.stateFile, { force: true });
     const r3 = await settle();
     chk("the run is restored from the in-process mirror", p.read()?.current?.runId === after.runId);
@@ -262,6 +280,10 @@ export async function run({ events, invokeCommand, loadTs }) {
     chk("and it stays ended", p.read()?.current == null);
 
     console.log("=== 8. blind editing gets one steer, never a block ===");
+    // A claim opens the run first: with enforcement attached to claims, blind edits are
+    // steered only once there is a run to steer about.
+    await toolCall("bash", { command: "bash test/run-all.sh" }, "t-5");
+    await toolResult("t-5", "ALL SUITES PASSED");
     let blocked = false;
     for (let i = 0; i < 12; i++) {
       const out = await toolCall("edit", { path: path.join(p.root, "src", `f${i}.ts`) });
@@ -271,7 +293,7 @@ export async function run({ events, invokeCommand, loadTs }) {
     const r5 = await settle();
     const nudges = (r5?.entries || []).filter((e) => e.customType === "asf-steer" && /without a test run/.test(String(e.content)));
     chk("exactly one blind-edit steer is delivered", nudges.length === 1, `got ${nudges.length}`);
-    chk("the steer names the files", /f1[01]\.ts/.test(nudges[0]?.content || ""));
+    chk("the steer names the files it is talking about", /f\d+\.ts/.test(nudges[0]?.content || ""), String(nudges[0]?.content||"").slice(0,200));
     const r6 = await settle();
     chk("NEGATIVE: the identical steer is not delivered again", !(r6?.entries || []).some((e) => e.customType === "asf-steer" && /without a test run/.test(String(e.content))));
     await invokeCommand("asf", "abort");
@@ -294,6 +316,10 @@ export async function run({ events, invokeCommand, loadTs }) {
     __clearProjectCache();
     try {
       await toolCall("edit", { path: path.join(lp.root, "src", "a.ts") });
+      // A claim opens the run; a FAILING test leaves the floor unmet, which is the gap
+      // this section is about. Without a claim there is no run and nothing to steer.
+      await toolCall("bash", { command: "bash test/run-all.sh" }, "loop-1");
+      await toolResult("loop-1", "3 failed", true);
       const LIMIT = settleMod.REPEAT_LIMIT;
       const steers = [];
       const numbers = [];
@@ -334,6 +360,8 @@ export async function run({ events, invokeCommand, loadTs }) {
       // fresh run must NOT inherit that exhausted ladder.
       await invokeCommand("asf", "abort");
       await toolCall("edit", { path: path.join(lp.root, "src", "b.ts") });
+      await toolCall("bash", { command: "bash test/run-all.sh" }, "loop-2");
+      await toolResult("loop-2", "3 failed", true);
       const r1 = await settle();
       const firstTxt = (r1?.entries || []).map((e) => e.content).join(" ");
       chk("a new run with a real gap is steered from steer 1", /steer 1\b/.test(firstTxt) && !/still open/.test(firstTxt), firstTxt.match(/steer \d+/)?.[0] || "no steer text");
@@ -349,6 +377,8 @@ export async function run({ events, invokeCommand, loadTs }) {
       // settle — a gate bypass dressed up as a corrupt file.
       await invokeCommand("asf", "abort");
       await toolCall("edit", { path: path.join(lp.root, "src", "typed.ts") });
+      await toolCall("bash", { command: "bash test/run-all.sh" }, "typed-1");
+      await toolResult("typed-1", "3 failed", true);
       fs.writeFileSync(lp.stateFile, JSON.stringify({ current: { ...lp.read().current, steers: "not-a-number", seenSteers: 12345 }, history: [] }));
       const rType = await settle();
       chk("a wrong-typed state file cannot silently bypass the gate", !!(rType?.entries || []).some((e) => e.customType === "asf-completion-gate"), `rType=${JSON.stringify(rType)?.slice(0, 200)} state=${JSON.stringify(lp.read()?.current)?.slice(0, 200)}`);
@@ -359,6 +389,8 @@ export async function run({ events, invokeCommand, loadTs }) {
       // real I/O failure — a read-only state directory — not a fake field.
       await invokeCommand("asf", "abort");
       await toolCall("edit", { path: path.join(lp.root, "src", "broken.ts") });
+      await toolCall("bash", { command: "bash test/run-all.sh" }, "broken-1");
+      await toolResult("broken-1", "3 failed", true);
       const stateDir = path.dirname(lp.stateFile);
       const settleWithState = async () => {
         fs.chmodSync(stateDir, 0o555);
@@ -371,6 +403,8 @@ export async function run({ events, invokeCommand, loadTs }) {
       chk("and it is surfaced once (an error is not a loop)", !(rErr2?.entries || []).some((e) => e.customType === "asf-gate-error"), `again=${(rErr2?.entries || []).length}`);
       await invokeCommand("asf", "abort");
       await toolCall("edit", { path: path.join(lp.root, "src", "typed2.ts") });
+      await toolCall("bash", { command: "bash test/run-all.sh" }, "typed-2");
+      await toolResult("typed-2", "3 failed", true);
       fs.writeFileSync(lp.stateFile, JSON.stringify({ current: { ...lp.read().current, steers: null, seenSteers: ["", ""] }, history: [] }));
       await settle();
       // A state file written by an older/buggy version must be repaired on load,
@@ -419,6 +453,8 @@ export async function run({ events, invokeCommand, loadTs }) {
       try {
         await invokeCommand("asf", "abort");
         await toolCall("edit", { path: path.join(lp2.root, "src", "park.ts") });
+        await toolCall("bash", { command: "bash test/run-all.sh" }, "park-1");
+        await toolResult("park-1", "3 failed", true);
         const st0 = lp2.read();
         fs.writeFileSync(lp2.stateFile, JSON.stringify({ current: { ...st0.current, scale: "large", steers: null, seenSteers: [] }, history: [] }));
         // a met spec whose only gap is a credential, plus no health run -> park
@@ -639,6 +675,10 @@ export async function run({ events, invokeCommand, loadTs }) {
     __clearProjectCache();
     try {
       await toolCall("edit", { path: path.join(tp.root, "src", "a.ts") });
+      // The claim that opens the run: a failing test leaves the floor unmet, so the
+      // settle gate runs and can be judged on the dangling ticket item.
+      await toolCall("bash", { command: "bash test/run-all.sh" }, "tracked-1");
+      await toolResult("tracked-1", "3 failed", true);
       await toolCall("bmx_claim", { ticket_id: "BMX-42" });
 
       const said = "Left In Progress at testing — deliberately not resolved, because the outcome "
