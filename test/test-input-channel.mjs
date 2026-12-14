@@ -40,11 +40,25 @@ function project(prefix, { git = false } = {}) {
   // The key comes from ASF, not from a guess: under the harness the state tree is
   // redirected, so the path must be resolved the same way the extension resolves it.
   const key = projectKey(root);
+  // The spec store is redirected by ASF_STATE_ROOT exactly as run state is (specs.ts
+  // specDir()). This used to be hardcoded to the REAL ~/.pi/agent/skills/spec-memory,
+  // and cleanup() rm -rf'd it — so running this suite deleted the developer's actual
+  // spec memory for that project key. A sandbox with a read-only home is what surfaced
+  // it. A suite that removes a directory must prove it is not the real one.
+  const stateRoot = process.env.ASF_STATE_ROOT;
+  if (!stateRoot) {
+    throw new Error("test-input-channel writes and deletes a spec store; it must run under ASF_STATE_ROOT (the harness sets it)");
+  }
+  const specDir = path.join(path.resolve(stateRoot), "spec-memory", "projects", key);
+  const realSpecDir = path.join(os.homedir(), ".pi", "agent", "skills", "spec-memory", "projects");
+  if (specDir === realSpecDir || specDir.startsWith(realSpecDir + path.sep)) {
+    throw new Error(`refusing to write a spec store inside the real spec memory (${specDir})`);
+  }
   return {
     root,
     key,
     stateFile: path.join(homeStateDir(root, key), "state.json"),
-    specDir: path.join(os.homedir(), ".pi", "agent", "skills", "spec-memory", "projects", key),
+    specDir,
     cleanup() {
       try { process.chdir(originalCwd); } catch { /* gone */ }
       fs.rmSync(this.specDir, { recursive: true, force: true });
