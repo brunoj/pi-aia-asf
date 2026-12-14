@@ -187,20 +187,80 @@ node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/capacity.mjs          # one
 ASF_CAPACITY_VERBOSE=1 node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/capacity.mjs  # why
 ```
 
-It reads `MemAvailable` and `cpu.pressure some avg60`, divides by the measured cost of
-one flow (700 MB: a `pi` process at a 196 MB floor plus a suite at 270–840 MB), and
-returns how many concurrent flows fit. `estimateParallelism({ packages, capacity })`
-takes that answer and refuses when it is 1, naming the memory in the reason.
+**The number is measured, never assumed.** Flow 1 always runs alone, and while it runs it
+is measured — that measurement is the machine's answer for every later decision:
+
+```bash
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/calibrate.mjs -- bash test/run-all.sh
+```
+
+The record lands in `.asf/state/<project>/capacity.json` and holds the peak RSS of the
+whole process tree, the wall time, and the machine key. Then:
+
+```
+flows = floor(MemAvailable x 0.6 / (measuredPeak x 1.25))   capped by cpuCount, clamped >= 1
+```
+
+`0.6` and `1.25` are safety policy, not this machine's numbers. With **no** calibration
+the answer is 1 flow and the reason says to calibrate; with a calibration from a
+different machine (cpuCount or total RAM changed) or from before a change to the suite
+(`suiteHash` covers `test/`, `lib/`, `scripts/`, `package.json`, `package-lock.json`) the
+answer is also 1. One flow is the serial case and is always allowed.
+
+**A failed flow's memory is not a flow's memory.** `calibrate.mjs` refuses to record a
+non-zero exit — and a trailing `echo` after the suite masks that exit, so capture
+`status=$?` first. A calibration recorded from a red suite is a number that describes a
+run that did not happen.
 
 **Measured, on a 4-core box with 1.2 GB free:** the full suite took 286.6 s serial,
 223.7 s at 2 jobs (1.28×), and **269.4 s at 4 jobs — slower than serial**. The ceiling
 is memory, not `nproc`, and `run-parallel.sh` now defaults `ASF_JOBS` from the same
 probe. More jobs than the machine can hold does not buy wall-clock; it buys swap.
 
-**A worktree isolates files, not the machine.** Two flows share `/tmp`, the network, and
-the leak check — and the leak check fails for both, because each sees the other's
-`asf-*` temp dirs as its own leak. The leak check belongs to the orchestrator: snapshot
-before spawning, verify after merging, and give each flow its own `TMPDIR`.
+### A worktree isolates files, and a sandbox isolates everything else
+
+A worktree is not optional — parallelism is impossible without one — but it is also not
+enough. Two flows in two worktrees still share `/tmp`, the network, the npm cache and the
+machine's memory. The leak check then fails for **both**, because each sees the other's
+`asf-*` temp dirs as its own leak, and a flow that fills `/tmp` fails the other flow's
+unrelated write. A list of the resources you remembered to isolate is a hypothesis; a
+sandbox is structural.
+
+```bash
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs test <id> --memory 2500
+```
+
+That runs the flow's suite in a **bubblewrap** sandbox: its own `/tmp`, no network, its
+own PID namespace, the host read-only, the worktree bound back writable, and a cgroup
+memory cap. bwrap is a 1.2 MB binary with no daemon and no image — it uses the host's own
+node, git and toolchain, and adds about 0.8 s of startup. Docker is available as
+`--backend docker` for the case where a different userland is genuinely needed, at the
+cost of a 329 MB image, a 153 MB daemon and 500 ms–2 s per flow. **If neither is
+available the command refuses**: a flow that is not isolated contaminates every other
+flow's tests, and the failure is attributed to the code under test.
+
+Three things a private `/tmp` breaks, and the fix for each:
+
+- **jiti's compile cache lives in `/tmp/jiti`.** A fresh `/tmp` recompiles every module
+  on every run: 1.6 s becomes 18.5 s. Each flow gets its own persistent cache directory
+  bound at `/tmp/jiti` — isolated from other flows, warm across its own runs.
+- **The suite calls npm** (`npm root -g` in `test-setup`, `npm pack` in
+  `test-packaging`), and npm writes into `~/.npm`, which is read-only in the sandbox
+  (EROFS). Each flow gets its own npm cache, and `PI_ROOT` is passed explicitly so
+  `setup.sh` never needs to ask npm anything.
+- **The measurement must run inside.** A host-side sampler sees the sandbox launcher
+  (29 MB), not the flow, so a sandboxed flow measured from outside looks free and the
+  capacity probe over-subscribes the machine.
+
+bwrap has no cgroups, so the memory cap comes from `systemd-run --user --scope`, which
+needs `Delegate=yes` on the user slice. Without it the properties are silently ignored —
+worse than no limit, because it looks like one.
+
+**A sandbox finds contamination you did not know you had.** The first full run inside one
+failed on a suite that wrote into `~/.pi/agent/skills/spec-memory/projects/<key>` and then
+`rm -rf`'d it in cleanup — deleting the developer's real spec memory for that project.
+The read-only home is what surfaced it. A suite that removes a directory must prove it is
+not the real one.
 
 ### A worker's checkout must be bootstrapped, and the bootstrap is tested
 
@@ -210,10 +270,16 @@ all 75 suites died with `Cannot find module '@earendil-works/pi-ai'`. This check
 it because an old `npm install` had left the package behind.
 
 ```bash
-git worktree add --detach /tmp/wt-<id> HEAD   # instant, 4 MB of source
-cd /tmp/wt-<id> && npm ci --prefer-offline    # 17 s, 332 MB
-bash test/run-all.sh                          # setup.sh runs first and links the pi packages
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs create <id>   # git worktree add --detach + npm ci + setup.sh
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs list
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs remove <id>
+node ~/.pi/agent/npm/node_modules/pi-aia-asf/scripts/worktree.mjs prune
 ```
+
+Worktrees live in `~/.cache/asf/worktrees/<repo>/<id>`, **never `/tmp`** — `/tmp` is
+tmpfs, which is RAM, and a worktree is 4 MB of source plus 332 MB of `node_modules`.
+Putting that in tmpfs spends the exact resource the capacity probe is conserving. They
+are created **detached**, so no branch name is held.
 
 Run `asf_baseline` in that worktree **before** handing it to a worker: a suite that was
 already red must not be attributed to the work. And the orchestrator owns the lifecycle —

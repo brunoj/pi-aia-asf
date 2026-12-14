@@ -2,28 +2,45 @@
  * The capacity probe, tested.
  *
  * The failure this exists for: `parallel-estimate.mjs` recommended three concurrent
- * packages on a box with 1.2 GB free, where three flows cost about 2.1 GB. The
- * estimator reasons about minutes and files; it cannot see the machine. Measured on
- * that machine, four jobs were *slower* than serial (269.4 s vs 286.6 s serial, 223.7 s
- * at two) — so the ceiling is memory, not `nproc`.
+ * packages on a box with 1.2 GB free, where three flows cost about 2.1 GB. The first
+ * fix hardcoded this machine's numbers (`700 MB`, `max 4`, `50% pressure`) — which is
+ * one machine's measurement wearing a formula's clothes. The rule now is:
+ *
+ *   flow 1 always runs alone, and while it runs it is measured. That measurement is
+ *   the machine's answer for every subsequent decision.
  *
  * Risk derivation (06g §1):
  *   H×H  the probe recommends more flows than fit → the machine swaps, everything
  *        slows, and the slowdown is attributed to the code.
+ *   H×H  a stale calibration is trusted → the number describes a machine or a suite
+ *        that no longer exists, and it is wrong in the confident direction.
  *   H×H  the probe recommends zero flows → parallelism is silently disabled forever.
  *        One flow is the serial case and must always be allowed.
- *   M×M  an unreadable /proc is treated as "lots of memory" → the worst possible
- *        default. Unknown must mean conservative.
- *   M×M  CPU pressure is ignored → memory says two, the CPU says one, and the
- *        arithmetic wins over the measurement.
+ *   M×M  an unreadable /proc is treated as "lots of memory" → the worst default.
+ *   M×M  the instrument under-measures → every number downstream is too small.
  *
- * Deterministic (06g §2): the decision function takes every reading as an argument, so
- * the cases below are fixed numbers. Only the last section reads /proc, and it asserts
- * a shape rather than a value — this machine's free memory is not a test fixture.
+ * Deterministic (06g §2): `flowsThatFit` takes every reading as an argument, so the
+ * cases are fixed numbers. The instrument section spawns a real process but asserts
+ * bounds and signs, never a value — this machine's free memory is not a fixture.
  */
+import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { flowsThatFit, memAvailableBytes, pressureOf, machineCapacity, DEFAULT_PER_FLOW_MB } from "../lib/capacity.mjs";
+import { scratchDir, scratchRemove } from "../lib/scratch.mjs";
+import { measureCommand } from "../lib/measure-flow.mjs";
+import {
+  flowsThatFit,
+  machineKey,
+  memAvailableBytes,
+  pressureOf,
+  suiteHash,
+  readCalibration,
+  writeCalibration,
+  calibrationPath,
+  machineCapacity,
+  USABLE,
+  MARGIN,
+} from "../lib/capacity.mjs";
 
 const REPO = path.resolve(import.meta.dirname, "..");
 
@@ -40,78 +57,150 @@ function chk(name, ok, detail = "") {
   }
 }
 
+/** A calibration record shaped like the one `scripts/calibrate.mjs` writes. */
+function calibration(peakRssMb, { cpuCount = 4, totalRamMb = 7210, suite = "abc123" } = {}) {
+  return { peakRssMb, machine: { cpuCount, totalRamMb }, suite };
+}
+
 export async function run() {
-  console.log("=== 1. the arithmetic is memory / per-flow cost ===");
-  const roomy = flowsThatFit({ memAvailableMb: 7000, perFlowMb: 700, cpuPressureSome60: 0 });
-  chk("7 GB fits ten flows before the cap", roomy.flows === 4, String(roomy.flows));
-  chk("and the cap is stated as a reason", roomy.reasons.some((r) => /capped at 4/.test(r)), roomy.reasons.join(" | "));
+  console.log("=== 1. H×H: no calibration means one flow, never a guess ===");
+  const none = flowsThatFit({ memAvailableMb: 32000, cpuCount: 16, calibration: null });
+  chk("an uncalibrated machine gets one flow", none.flows === 1, String(none.flows));
+  chk("and the reason says to measure", none.reasons.some((r) => /uncalibrated/.test(r)), none.reasons.join(" | "));
+  chk("even when there is plenty of memory", none.flows === 1);
 
-  const tight = flowsThatFit({ memAvailableMb: 1500, perFlowMb: 700, cpuPressureSome60: 0 });
-  chk("1.5 GB fits two flows", tight.flows === 2, String(tight.flows));
-  chk("and says the arithmetic", tight.reasons.some((r) => /1500 MB available \/ 700 MB per flow = 2/.test(r)), tight.reasons.join(" | "));
+  console.log("=== 2. the arithmetic is measured peak x margin, against a budget ===");
+  // 1800 MB available, a flow measured at 838 MB: 1800*0.6 = 1080 budget,
+  // 838*1.25 = 1047.5 per flow -> 1.03 -> one flow. This is the development box,
+  // and one flow is the honest answer: four jobs measured slower than serial there.
+  const devBox = flowsThatFit({ memAvailableMb: 1800, cpuCount: 4, calibration: calibration(838) });
+  chk("1.8 GB with an 838 MB flow fits one", devBox.flows === 1, String(devBox.flows));
+  chk("and the reason shows the arithmetic", devBox.reasons.some((r) => /1080 MB budget/.test(r) && /1048 MB/.test(r)), devBox.reasons.join(" | "));
 
-  console.log("=== 2. H×H: one flow is always allowed ===");
-  // Zero flows would disable parallelism permanently on a busy machine, which is a
-  // worse failure than one slow flow: nobody would ever notice it was off.
-  const full = flowsThatFit({ memAvailableMb: 200, perFlowMb: 700, cpuPressureSome60: 0 });
+  // 32 GB, same suite: 32000*0.6 = 19200 budget, 1047.5 per flow -> 18.3 -> 18,
+  // capped at 16 cores. Same code, same constants, a different machine.
+  const bigBox = flowsThatFit({ memAvailableMb: 32000, cpuCount: 16, calibration: calibration(838) });
+  chk("32 GB on 16 cores fits 16", bigBox.flows === 16, String(bigBox.flows));
+  chk("and the CPU cap is the reason", bigBox.reasons.some((r) => /capped at 16 flow\(s\) by the CPU count/.test(r)), bigBox.reasons.join(" | "));
+
+  // 4 GB: 4000*0.6 = 2400 budget, 1047.5 per flow -> 2.29 -> two flows.
+  const smallBox = flowsThatFit({ memAvailableMb: 4000, cpuCount: 4, calibration: calibration(838) });
+  chk("4 GB fits two", smallBox.flows === 2, String(smallBox.flows));
+
+  console.log("=== 3. H×H: a stale calibration is refused, not trusted ===");
+  // The number describes a machine or a suite that no longer exists, and it is wrong
+  // in the confident direction — the worst kind of wrong for an admission controller.
+  const otherCpu = flowsThatFit({ memAvailableMb: 32000, cpuCount: 16, calibration: calibration(838, { cpuCount: 8 }), machine: { cpuCount: 16, totalRamMb: 7210 } });
+  chk("a calibration from a different core count is refused", otherCpu.flows === 1, String(otherCpu.flows));
+  chk("and the reason names both counts", otherCpu.reasons.some((r) => /8-core/.test(r) && /16/.test(r)), otherCpu.reasons.join(" | "));
+
+  const otherRam = flowsThatFit({ memAvailableMb: 32000, cpuCount: 16, calibration: calibration(838, { totalRamMb: 16000 }), machine: { cpuCount: 4, totalRamMb: 7210 } });
+  chk("a calibration from a different RAM size is refused", otherRam.flows === 1, String(otherRam.flows));
+  chk("and the reason names both sizes", otherRam.reasons.some((r) => /16000 MB/.test(r) && /7210 MB/.test(r)), otherRam.reasons.join(" | "));
+
+  const otherSuite = flowsThatFit({ memAvailableMb: 32000, cpuCount: 16, calibration: calibration(838, { suite: "old" }), suite: "new" });
+  chk("a calibration from before a suite change is refused", otherSuite.flows === 1, String(otherSuite.flows));
+  chk("and the reason says the suite changed", otherSuite.reasons.some((r) => /predates a change/.test(r)), otherSuite.reasons.join(" | "));
+
+  console.log("=== 4. H×H: one flow is always allowed ===");
+  const full = flowsThatFit({ memAvailableMb: 200, cpuCount: 4, calibration: calibration(838) });
   chk("200 MB still allows one flow", full.flows === 1, String(full.flows));
   chk("and says it is tight", full.reasons.some((r) => /tight/.test(r)), full.reasons.join(" | "));
 
-  console.log("=== 3. M×M: unknown memory is conservative, not optimistic ===");
-  const unknown = flowsThatFit({ memAvailableMb: null, perFlowMb: 700 });
+  console.log("=== 5. M×M: unknown memory is conservative ===");
+  const unknown = flowsThatFit({ memAvailableMb: null, cpuCount: 4, calibration: calibration(838) });
   chk("an unreadable MemAvailable gives one flow", unknown.flows === 1, String(unknown.flows));
   chk("and the reason says it could not read", unknown.reasons.some((r) => /could not read/.test(r)), unknown.reasons.join(" | "));
 
-  console.log("=== 4. M×M: CPU pressure overrides the memory arithmetic ===");
-  // Memory says four; the CPU says the machine is already saturated. The measurement
-  // wins, because the whole point of measuring is to not be overruled by arithmetic.
-  const busy = flowsThatFit({ memAvailableMb: 7000, perFlowMb: 700, cpuPressureSome60: 60 });
-  chk("60% cpu pressure forces one flow", busy.flows === 1, String(busy.flows));
-  chk("and names the pressure", busy.reasons.some((r) => /cpu\.pressure some avg60 is 60%/.test(r)), busy.reasons.join(" | "));
+  console.log("=== 6. the constants are policy, not this machine ===");
+  // If these ever become 700 / 4 / 50, the module has drifted back to hardcoding.
+  chk("USABLE is a fraction of available memory", USABLE > 0 && USABLE < 1, String(USABLE));
+  chk("MARGIN is above one", MARGIN > 1, String(MARGIN));
+  const src = fs.readFileSync(path.join(REPO, "lib", "capacity.mjs"), "utf-8");
+  chk("no per-machine megabyte constant survives", !/DEFAULT_PER_FLOW_MB|DEFAULT_MAX_FLOWS/.test(src));
+  chk("no per-machine pressure threshold survives", !/CPU_PRESSURE_BUSY|CPU_PRESSURE_WARM/.test(src));
 
-  const warm = flowsThatFit({ memAvailableMb: 7000, perFlowMb: 700, cpuPressureSome60: 41 });
-  chk("41% cpu pressure allows two, not four", warm.flows === 2, String(warm.flows));
-  chk("and names the pressure", warm.reasons.some((r) => /warm/.test(r)), warm.reasons.join(" | "));
+  console.log("=== 7. maxFlows is a ceiling, not a substitute for measuring ===");
+  const capped = flowsThatFit({ memAvailableMb: 32000, cpuCount: 16, calibration: calibration(838), maxFlows: 3 });
+  chk("maxFlows caps the result", capped.flows === 3, String(capped.flows));
+  chk("and says so", capped.reasons.some((r) => /capped at 3 flow\(s\) by configuration/.test(r)), capped.reasons.join(" | "));
 
-  const cool = flowsThatFit({ memAvailableMb: 7000, perFlowMb: 700, cpuPressureSome60: 10 });
-  chk("10% cpu pressure does not constrain", cool.flows === 4, String(cool.flows));
+  console.log("=== 8. the calibration record round-trips ===");
+  const dir = scratchDir("asf-capacity-test-");
+  try {
+    chk("a fresh root has no calibration", readCalibration(dir) === null);
+    const file = writeCalibration(dir, { peakRssMb: 512, machine: machineKey(), suite: suiteHash(dir) });
+    chk("the record is written under the state dir", file.includes("capacity.json"), file);
+    const back = readCalibration(dir);
+    chk("and reads back", back && back.peakRssMb === 512, JSON.stringify(back));
+    chk("the path is the one the reader uses", calibrationPath(dir) === file, `${calibrationPath(dir)} vs ${file}`);
 
-  console.log("=== 5. the non-trigger: a quiet machine is not throttled ===");
-  const quiet = flowsThatFit({ memAvailableMb: 7000, perFlowMb: 700, cpuPressureSome60: 0, maxFlows: 2 });
-  chk("maxFlows caps it", quiet.flows === 2, String(quiet.flows));
-  chk("with no pressure reason", !quiet.reasons.some((r) => /pressure/.test(r)), quiet.reasons.join(" | "));
+    // A record that is not a record must not be trusted.
+    fs.writeFileSync(file, "{ not json", "utf-8");
+    chk("a corrupt record reads as absent", readCalibration(dir) === null);
+    fs.writeFileSync(file, JSON.stringify({ machine: {} }), "utf-8");
+    chk("a record with no peak reads as absent", readCalibration(dir) === null);
+  } finally {
+    scratchRemove(dir);
+  }
 
-  console.log("=== 6. the default per-flow cost is the measured one ===");
-  // 700 MB is the middle of 470 MB (floor) to 1.4 GB (worst case). An admission
-  // controller that plans for the floor is one that OOMs.
-  chk("the default is 700 MB", DEFAULT_PER_FLOW_MB === 700, String(DEFAULT_PER_FLOW_MB));
+  console.log("=== 9. the suite hash changes with the suite, not with the docs ===");
+  const h1 = suiteHash(REPO);
+  chk("the hash is stable across calls", h1 === suiteHash(REPO), `${h1} vs ${suiteHash(REPO)}`);
+  chk("it is a short hex string", /^[0-9a-f]{16}$/.test(h1), h1);
+  // A README edit must not invalidate a calibration: a calibration that goes stale on
+  // every docs commit is a calibration nobody keeps.
+  const probe = scratchDir("asf-suitehash-");
+  try {
+    fs.mkdirSync(path.join(probe, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(probe, "lib", "a.mjs"), "export const a = 1;\n", "utf-8");
+    const before = suiteHash(probe);
+    fs.writeFileSync(path.join(probe, "README.md"), "docs\n", "utf-8");
+    chk("a docs change does not change the hash", suiteHash(probe) === before);
+    fs.writeFileSync(path.join(probe, "lib", "a.mjs"), "export const a = 2;\n", "utf-8");
+    chk("a code change does", suiteHash(probe) !== before);
+  } finally {
+    scratchRemove(probe);
+  }
 
-  console.log("=== 7. the real probe reads this machine without throwing ===");
-  // Shape, not value: this machine's free memory is not a fixture.
-  const bytes = memAvailableBytes();
-  chk("MemAvailable is a positive number", Number.isFinite(bytes) && bytes > 0, String(bytes));
+  console.log("=== 10. the real probe reads this machine without throwing ===");
+  const key = machineKey();
+  chk("the machine key has a core count", Number.isFinite(key.cpuCount) && key.cpuCount > 0, String(key.cpuCount));
+  chk("and a RAM size", Number.isFinite(key.totalRamMb) && key.totalRamMb > 0, String(key.totalRamMb));
+  chk("MemAvailable is a positive number", memAvailableBytes() > 0, String(memAvailableBytes()));
   const cpu = pressureOf("cpu");
   chk("cpu pressure has a some avg60", cpu.some60 === null || Number.isFinite(cpu.some60), String(cpu.some60));
   // The kernel reports a `full` line for cpu, but it is always 0.00: CPU is not a
-  // resource where every task stalls at once the way memory is. `some` is the only
-  // useful CPU signal, which is why the decision above reads some60 and nothing else.
-  chk("cpu pressure's full line is always zero, so some is the signal", cpu.full60 === 0, String(cpu.full60));
-  const mem = pressureOf("memory");
-  chk("memory pressure has a full avg60", mem.full60 === null || Number.isFinite(mem.full60), String(mem.full60));
-  const io = pressureOf("io");
-  chk("io pressure is readable", io.some60 === null || Number.isFinite(io.some60), String(io.some60));
-  const real = machineCapacity();
+  // resource where every task stalls at once. `some` is the only usable CPU signal.
+  chk("cpu pressure's full line is always zero", cpu.full60 === 0, String(cpu.full60));
+  chk("memory pressure has a full avg60", pressureOf("memory").full60 === null || Number.isFinite(pressureOf("memory").full60));
+  const real = machineCapacity({ root: REPO });
   chk("the machine capacity is at least one flow", real.flows >= 1, String(real.flows));
   chk("and it reports what it measured", typeof real.measured.memAvailableMb === "number", JSON.stringify(real.measured));
 
-  console.log("=== 8. the shell caller gets one number ===");
+  console.log("=== 11. the instrument measures a real process tree ===");
+  // The calibration is only as good as this. A sampler that reports 0 MB would make
+  // every downstream number too small, and the machine would be over-subscribed.
+  const alloc = await measureCommand(["node", "-e", "const a=[];for(let i=0;i<400000;i++)a.push({i});setTimeout(()=>{},200)"], {
+    label: "test-alloc",
+    stdio: ["ignore", "ignore", "ignore"],
+  });
+  chk("it reports a peak RSS above zero", alloc.peakRssMb > 0, String(alloc.peakRssMb));
+  chk("the peak is at least a node process", alloc.peakRssMb > 20, String(alloc.peakRssMb));
+  chk("it sampled more than once", alloc.samples > 1, String(alloc.samples));
+  chk("it reports wall time", alloc.wallSeconds > 0, String(alloc.wallSeconds));
+  chk("it reports the exit code", alloc.code === 0, String(alloc.code));
+
+  const failing = await measureCommand(["node", "-e", "process.exit(3)"], { label: "test-fail", stdio: ["ignore", "ignore", "ignore"] });
+  chk("a failing command reports its exit code", failing.code === 3, String(failing.code));
+
+  console.log("=== 12. the shell caller gets one number ===");
   // run-parallel.sh defaults ASF_JOBS from this, so it must print a bare integer and
   // nothing else — a stray log line becomes a job count of "capacity: ..." and xargs
   // fails with a message nobody can connect to the probe.
-  const out = execFileSync("node", [path.join(REPO, "scripts", "capacity.mjs")], { encoding: "utf-8" }).trim();
+  const out = execFileSync("node", [path.join(REPO, "scripts", "capacity.mjs"), "--root", REPO], { encoding: "utf-8" }).trim();
   chk("the CLI prints a bare integer", /^[1-9][0-9]*$/.test(out), JSON.stringify(out));
-  chk("and it agrees with the library", Number(out) === real.flows, `${out} vs ${real.flows}`);
-  const verbose = execFileSync("node", [path.join(REPO, "scripts", "capacity.mjs")], {
+  const verbose = execFileSync("node", [path.join(REPO, "scripts", "capacity.mjs"), "--root", REPO], {
     encoding: "utf-8",
     env: { ...process.env, ASF_CAPACITY_VERBOSE: "1" },
     stdio: ["ignore", "pipe", "pipe"],

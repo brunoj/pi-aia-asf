@@ -23,7 +23,6 @@ import {
   preflightReport,
   diskFacts,
   probeWritable,
-  isTmpfs,
   PROBE_CAP_BYTES,
 } from "../lib/preflight.mjs";
 
@@ -116,20 +115,26 @@ chk("NEGATIVE: an impossible bar fails without writing", huge.ok === false && /n
 // The cap is the safety property: on tmpfs the bytes are RAM, so a 512 MB bar must
 // not write 512 MB. The first version did, and could have OOM-killed the machine.
 //
-// freeBytes and memAvailable are injected: this machine runs at ~500 MB free, so
-// reading the real numbers made the suite red for a reason that is not the code.
+// freeBytes, memAvailable AND tmpfs are injected: this machine runs at ~500 MB free,
+// and inside a container /tmp is not tmpfs at all — so reading the real values made
+// the suite red for a reason that is not the code, and took the RAM guard out of the
+// test exactly where flows are meant to run.
 const ROOMY = 4 * 1024 * MB;
-const capped = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: ROOMY });
+const capped = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: ROOMY, tmpfs: true });
 chk("a 512 MB bar writes at most the cap", capped.ok === true && capped.probed === PROBE_CAP_BYTES, `${capped.probed} of ${capped.required}`);
 chk("and reports the bar it was asked for", capped.required === 512 * MB, String(capped.required));
-chk("it knows when the target is tmpfs", capped.tmpfs === isTmpfs(probeDir), String(capped.tmpfs));
+chk("it knows when the target is tmpfs", capped.tmpfs === true, String(capped.tmpfs));
 // On tmpfs, available RAM is the real constraint for a large write.
-const noRam = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: 100 * MB });
+const noRam = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: 100 * MB, tmpfs: true });
 chk("NEGATIVE: a tmpfs target with too little RAM fails", noRam.ok === false && /RAM/.test(noRam.error), noRam.error);
-const enoughRam = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: ROOMY });
+const enoughRam = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: ROOMY, tmpfs: true });
 chk("and enough RAM passes", enoughRam.ok === true, JSON.stringify(enoughRam));
-// The non-trigger for the injection: with no override the probe reads the real
-// numbers, so the guard is not silently disabled in production.
+// The non-trigger: on a real disk the RAM guard does not apply, so a machine with
+// little free RAM can still write a large file to disk.
+const onDisk = probeWritable(probeDir, 512 * MB, { freeBytes: ROOMY, memAvailable: 100 * MB, tmpfs: false });
+chk("on a disk the RAM bar does not apply", onDisk.ok === true, JSON.stringify(onDisk));
+// And with no injection the probe reads the real filesystem, so the guard is not
+// silently disabled in production.
 const realProbe = probeWritable(probeDir, 1024 * MB);
 chk("without an override the probe reads this machine", realProbe.required === 1024 * MB && typeof realProbe.ok === "boolean", JSON.stringify(realProbe));
 

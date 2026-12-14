@@ -1,6 +1,7 @@
 ---
 id: ADR-0015
-status: accepted
+status: superseded
+superseded_by: ADR-0016
 title: Fan-out is capped by a measured machine capacity, not by the core count
 decision: Cap concurrent flows at the number the machine can hold, measured at decision time from MemAvailable and cpu.pressure some avg60 divided by the measured cost of one flow, and never below one; the estimate refuses parallelism when that number is one.
 decided: 2026-12-13

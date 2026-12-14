@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The flow count was one machine's measurement wearing a formula's clothes
+
+`lib/capacity.mjs` shipped with `DEFAULT_PER_FLOW_MB = 700`, `DEFAULT_MAX_FLOWS = 4` and
+`CPU_PRESSURE_BUSY = 50` — numbers measured on this box, hardcoded as if they were the
+formula. On any other machine they are wrong in the confident direction, and nothing in
+the code says so.
+
+The rule is now measured, not assumed. Flow 1 always runs alone, and while it runs it is
+measured: `scripts/calibrate.mjs -- bash test/run-all.sh` records the peak RSS of the
+whole process tree and the wall time into `.asf/state/<project>/capacity.json`. Then
+`flows = floor(MemAvailable x 0.6 / (measuredPeak x 1.25))`, capped by the CPU count and
+clamped to at least one. The `0.6` and `1.25` are safety policy, not machine constants.
+No calibration, a calibration from a different machine, or one recorded before a change
+to the suite (`suiteHash`) all answer 1 flow with the reason. A failed flow is refused:
+a red suite's memory is not a flow's memory.
+
+### A worktree isolates files, and nothing else
+
+Two flows in two worktrees still share `/tmp`, the network, the npm cache and the
+machine's memory — so the leak check fails for both, each seeing the other's `asf-*` temp
+dirs as its own leak. That is the specific thing that made flow parallelism impossible.
+
+`scripts/worktree.mjs test <id>` now runs a flow's suite in a bubblewrap sandbox: its own
+`/tmp`, no network, its own PID namespace, the host read-only, the worktree bound back
+writable, and a cgroup memory cap through `systemd-run --user --scope`. bwrap is a 1.2 MB
+binary with no daemon and no image and adds about 0.8 s of startup; Docker is available
+as `--backend docker` when a different userland is needed. If neither is installed the
+command refuses rather than running unsandboxed.
+
+A private `/tmp` breaks three things, each now bound back per flow: jiti's compile cache
+(`/tmp/jiti`, or every run recompiles — 1.6 s becomes 18.5 s), npm's cache (the suite
+calls npm, and `~/.npm` is read-only in the sandbox), and the measurement itself (a
+host-side sampler sees the sandbox launcher, not the flow).
+
+`scripts/worktree.mjs create` bootstraps a detached worktree with `npm ci` and
+`test/setup.sh`, and removes it if the bootstrap fails; `prune` clears registrations whose
+directory is gone and reports the branches still held.
+
+### A suite deleted the developer's real spec memory
+
+The first full run inside a sandbox failed on `test-input-channel.mjs`, which wrote into
+`~/.pi/agent/skills/spec-memory/projects/<key>` and then `rm -rf`'d it in cleanup —
+deleting the real spec store for that project key. It now resolves the store through
+`ASF_STATE_ROOT` exactly as the extension does, and refuses to run if the resolved path is
+inside the real one. The read-only home is what surfaced it.
+
 ## [0.24.7] - 2026-12-13
 
 ### A checkout could not run its own suite

@@ -52,10 +52,11 @@ test-resume.mjs
 test-review-guards.mjs
 test-run-complete.mjs
 test-run-scope.mjs
+test-sandbox.mjs
 test-scale-policy.mjs
 test-scratch.mjs
-test-setup.mjs
 test-security-mapping.mjs
+test-setup.mjs
 test-shell-text.mjs
 test-skill-budget.mjs
 test-source-scope.mjs
@@ -74,3 +75,4 @@ test-timeouts.mjs
 test-trace-gate.mjs
 test-two-writer.mjs
 test-typecheck.mjs
+test-worktree.mjs

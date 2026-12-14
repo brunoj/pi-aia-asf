@@ -7,12 +7,16 @@
  * 223.7 s at 2). The ceiling is memory, not cores, so the default comes from the
  * same arithmetic the parallel decision uses.
  *
- * Prints 1 when the machine cannot be measured: one flow is always allowed, and a
- * shell caller that gets no answer should not fan out.
+ * Prints 1 when the machine has not been calibrated: one flow is always allowed, and
+ * a shell caller that gets no answer should not fan out.
  */
+import path from "node:path";
 import { machineCapacity } from "../lib/capacity.mjs";
 
-const { flows, reasons } = machineCapacity();
+const rootAt = process.argv.indexOf("--root");
+const root = rootAt >= 0 ? path.resolve(process.argv[rootAt + 1]) : process.cwd();
+
+const { flows, reasons } = machineCapacity({ root });
 if (process.env.ASF_CAPACITY_VERBOSE) {
   for (const r of reasons) console.error(`capacity: ${r}`);
 }
