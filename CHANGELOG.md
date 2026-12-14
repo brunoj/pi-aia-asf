@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.8] - 2026-12-14
+
 ### The flow count was one machine's measurement wearing a formula's clothes
 
 `lib/capacity.mjs` shipped with `DEFAULT_PER_FLOW_MB = 700`, `DEFAULT_MAX_FLOWS = 4` and
