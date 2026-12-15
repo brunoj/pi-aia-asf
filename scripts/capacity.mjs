@@ -2,8 +2,9 @@
 /**
  * Print how many flows this machine can hold. One number, for shell callers.
  *
- * ADR-0016: the number comes from a measured calibration, never from constants or the
- * core count.
+ * ADR-0018: the number comes from a measured calibration, never from constants or the
+ * core count. A stale calibration is refused rather than extrapolated — a number that
+ * describes a different machine or a different suite is not an estimate, it is a guess.
  *
  * `run-parallel.sh` used to default `ASF_JOBS` to `nproc`, which on the development
  * box is 4 — and 4 jobs measured SLOWER than serial (269.4 s vs 286.6 s, against

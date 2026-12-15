@@ -2,8 +2,10 @@
 /**
  * Measure one flow, and record what it cost. This is the calibration.
  *
- * ADR-0016: flow 1 always runs alone and is measured, and that measurement is the
- * machine's answer for every later decision. This is the instrument that produces it.
+ * ADR-0018: flow 1 always runs alone and is measured, and that measurement is the
+ * machine's answer for every later decision. This is the instrument that produces it —
+ * and it refuses a flow it could not sample, because an unmeasured flow is not a free
+ * flow.
  *
  * Usage:
  *   node scripts/calibrate.mjs [--root <dir>] -- <command...>

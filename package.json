@@ -31,6 +31,7 @@
     "scripts/calibrate.mjs",
     "scripts/capacity.mjs",
     "scripts/worktree.mjs",
+  "scripts/worktree-registry.mjs",
     "scripts/measure-flow.mjs",
     "scripts/sweep-temp.mjs",
     "scripts/preflight.mjs"

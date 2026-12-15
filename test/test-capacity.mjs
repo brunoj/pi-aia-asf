@@ -129,7 +129,8 @@ export async function run() {
   // A DEFINITION, not a mention: the module explains in prose why these constants were
   // removed, and a bare substring match failed on that explanation — the guard would
   // have forced the reason out of the file to stay green, which is the opposite of what
-  // it is for. ADR-0016 is the decision this guards.
+  // it is for. ADR-0018 is the decision this guards: the flow count comes from a measured
+  // calibration of one real flow, so no per-machine megabyte constant may be defined.
   const defined = (name) => new RegExp(`(?:^|\\n)\\s*(?:export\\s+)?(?:const|let|var)\\s+${name}\\b`).test(src);
   chk("no per-machine megabyte constant is defined", !defined("DEFAULT_PER_FLOW_MB") && !defined("DEFAULT_MAX_FLOWS"));
   chk("no per-machine pressure threshold is defined", !defined("CPU_PRESSURE_BUSY") && !defined("CPU_PRESSURE_WARM"));

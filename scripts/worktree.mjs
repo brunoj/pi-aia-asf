@@ -2,8 +2,9 @@
 /**
  * Worktrees as a mechanism, not a paragraph.
  *
- * ADR-0016: every parallel flow runs in a worktree and a sandbox, and the orchestrator
- * owns the worktree's lifecycle.
+ * ADR-0018: every flow runs in a worktree and a sandbox, and the orchestrator owns the
+ * worktree's lifecycle. The bootstrap is DECLARED by the caller, not assumed — this repo
+ * used to hardcode `npm ci`, which made the mechanism a fixture of its own checkout.
  *
  * A flow needs an isolated checkout, and the orchestrator owns its lifecycle — because
  * a worker that dies must not leave a branch name nobody can reuse, and a checkout
@@ -29,8 +30,8 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { runSandboxed } from "../lib/sandbox.mjs";
-import { homeStateDir } from "../lib/home.mjs";
 import { projectKey } from "../lib/project.mjs";
+import { loadRegistry, saveRegistry } from "./worktree-registry.mjs";
 
 const BOOTSTRAP_TIMEOUT_MS = 10 * 60 * 1000;
 
@@ -56,25 +57,6 @@ function repoRoot(start) {
 /** Where worktrees for this repo live. Never tmpfs. */
 function worktreeBase(root) {
   return path.join(os.homedir(), ".cache", "asf", "worktrees", projectKey(root));
-}
-
-function registryPath(root) {
-  return path.join(homeStateDir(root, projectKey(root)), "worktrees.json");
-}
-
-function loadRegistry(root) {
-  try {
-    const parsed = JSON.parse(fs.readFileSync(registryPath(root), "utf-8"));
-    return parsed && typeof parsed === "object" && parsed.worktrees ? parsed : { worktrees: {} };
-  } catch {
-    return { worktrees: {} };
-  }
-}
-
-function saveRegistry(root, registry) {
-  const file = registryPath(root);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.writeFileSync(file, `${JSON.stringify(registry, null, 2)}\n`, "utf-8");
 }
 
 /** Is this directory a live checkout, or a registration pointing at nothing? */
@@ -233,6 +215,22 @@ function all(name) {
   return out;
 }
 
+/** The flow spec, from the CLI flags. `command` has no default on purpose. */
+function specFromArgs() {
+  const memoryAt = process.argv.indexOf("--memory");
+  return {
+    command: arg("--command", null),
+    network: arg("--network", "none"),
+    image: arg("--image", null),
+    memoryMb: memoryAt >= 0 ? Number(process.argv[memoryAt + 1]) : null,
+    mounts: all("--mount").map((m) => {
+      const [host, guest, mode] = m.split(":");
+      return { host, guest, mode };
+    }),
+    env: all("--env").map((e) => e.split("=")).reduce((acc, [k, ...v]) => ({ ...acc, [k]: v.join("=") }), {}),
+  };
+}
+
 /** Each verb is its own function: a dispatcher that also does the work is where the
  *  cognitive complexity lives, and the verbs share nothing but the root. */
 const VERBS = {
@@ -257,23 +255,17 @@ const VERBS = {
   },
   test(root, id) {
     if (!id) throw new Error("usage: worktree.mjs test <id> --command <cmd> [--network none|host|isolated]");
-    const memoryAt = process.argv.indexOf("--memory");
-    const spec = {
-      command: arg("--command", null),
-      network: arg("--network", "none"),
-      image: arg("--image", null),
-      memoryMb: memoryAt >= 0 ? Number(process.argv[memoryAt + 1]) : null,
-      mounts: all("--mount").map((m) => {
-        const [host, guest, mode] = m.split(":");
-        return { host, guest, mode };
-      }),
-      env: all("--env").map((e) => e.split("=")).reduce((acc, [k, ...v]) => ({ ...acc, [k]: v.join("=") }), {}),
-    };
-    const result = test({ root, id, spec, backend: arg("--backend", "auto") });
+    const result = test({ root, id, spec: specFromArgs(), backend: arg("--backend", "auto") });
     console.log(JSON.stringify({ tested: id, ...result }, null, 2));
     return result.code === 0 ? 0 : 1;
   },
 };
+
+const USAGE =
+  "usage: worktree.mjs <create|list|remove|prune|test> [id] [--root <dir>] [--ref <rev>]\n" +
+  "  create <id> --bootstrap <cmd> [--bootstrap <cmd>...]\n" +
+  "  test <id> --command <cmd> [--network none|host|isolated] [--backend bwrap|docker|auto]\n" +
+  "            [--memory <mb>] [--image <img>] [--mount <host>:<guest>[:rw]] [--env K=V]";
 
 function main() {
   const verb = process.argv[2];
@@ -281,12 +273,7 @@ function main() {
   const root = repoRoot(arg("--root", process.cwd()));
   const run = VERBS[verb];
   if (!run) {
-    console.error(
-      "usage: worktree.mjs <create|list|remove|prune|test> [id] [--root <dir>] [--ref <rev>]\n" +
-        "  create <id> --bootstrap <cmd> [--bootstrap <cmd>...]\n" +
-        "  test <id> --command <cmd> [--network none|host|isolated] [--backend bwrap|docker|auto]\n" +
-        "            [--memory <mb>] [--image <img>] [--mount <host>:<guest>[:rw]] [--env K=V]",
-    );
+    console.error(USAGE);
     return 2;
   }
   return run(root, id);

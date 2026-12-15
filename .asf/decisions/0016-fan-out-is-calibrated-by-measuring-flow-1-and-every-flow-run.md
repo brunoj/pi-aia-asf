@@ -1,6 +1,7 @@
 ---
 id: ADR-0016
-status: accepted
+status: superseded
+superseded_by: ADR-0018
 title: Fan-out is calibrated by measuring flow 1, and every flow runs in a sandbox
 decision: Compute the flow count from a measured calibration of one serial flow, never from constants or core count, and run every parallel flow inside a sandbox that owns its /tmp, network and memory.
 decided: 2026-12-14

@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A gate that measured nothing reported 0% duplication
+
+Running the suite with `TMPDIR` pointing at a dot-directory made `test-health-tools` fail,
+and the failure was real: jscpd matches its `--ignore` patterns against the **absolute**
+path, so `**/.*` — the rule that keeps tool config out of first-party code — also matches
+an **ancestor** directory. A project checked out under `~/.cache` (or `dist/`, or
+`node_modules/`) was pruned entirely and reported 0% duplication, which reads as perfect
+code.
+
+The rules now describe the project's **contents**: a pattern starting with `**/` is
+anchored at the project root, so it still excludes every dotfile inside the project and
+can no longer reach above it. As a belt, `sources: 0` over a corpus that has something
+analyzable is reported as "not measured" rather than as a 0 — `scanned: 0` is
+examined-nothing, never a pass. A corpus of one-liners is still a legitimate 0: a file
+shorter than `min-lines` is not analyzable.
+
+### The release refused because /tmp was full of other sessions' work
+
+`preflight` refused the release: 411 MB free on a 3.6 GB tmpfs, 512 MB needed. The space
+was 1.8 GB of the PO's recordings and 3 GB of another session's `hf-*` trees — not this
+run's to delete. The root filesystem had 59 GB free, so the work was pointed at
+`~/.cache/asf/tmp` via `TMPDIR`, which is also ASF's own doctrine: temp work does not
+belong on tmpfs, because tmpfs is RAM.
+
+That is how the jscpd defect surfaced: a temp dir under `~/.cache` is a dot-directory.
+
 ## [0.24.10] - 2026-12-14
 
 ### ASF demanded a full release ceremony for a throwaway probe script

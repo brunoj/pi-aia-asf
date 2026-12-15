@@ -170,6 +170,70 @@ test("jscpd writes its report OUTSIDE the measured repo (a gate must not dirty t
   }
 });
 
+test("jscpd that measured nothing is not a 0% duplication", async () => {
+  // Found by running the suite with TMPDIR pointing at a dot-directory. jscpd matches
+  // its ignore patterns against the ABSOLUTE path, so the dotfile rule also pruned every
+  // file when the project itself lived under a dot-directory: a checkout in ~/.cache
+  // reported 0% duplication, which reads as perfect code. The rules are now anchored to
+  // the root, and this is the belt — `sources: 0` over a corpus that HAS something
+  // analyzable is examined-nothing, never a pass.
+  const big = Array.from({ length: 12 }, (_, i) => `export const v${i} = ${i};`).join("\n") + "\n";
+  const dir = fixture({ "src/a.mjs": big });
+  try {
+    const stub = (report) => async (bin, args) => {
+      const i = args.indexOf("--output");
+      mkdirSync(args[i + 1], { recursive: true });
+      writeFileSync(join(args[i + 1], "jscpd-report.json"), JSON.stringify(report));
+      return { code: 0, stdout: "", stderr: "", timedOut: false };
+    };
+    const empty = await runJscpd(
+      { args: { thresholdPercent: 5, minLines: 5, minTokens: 30 } },
+      dir,
+      { execFn: stub({ statistics: { total: { percentage: 0, sources: 0 } } }) },
+    );
+    assert.ok(empty.error, `a report with 0 sources over an analyzable corpus must be an error, got ${JSON.stringify(empty)}`);
+    assert.ok(/analyzed 0 files/.test(empty.error), `the error must say it measured nothing: ${empty.error}`);
+    assert.ok(/dot-directory/.test(empty.error), `the error must name the cause: ${empty.error}`);
+
+    // NON-TRIGGER: a corpus of one-liners is a legitimate 0 — a file shorter than
+    // min-lines is not analyzable, and there is nothing to duplicate.
+    const tiny = fixture({ "src/a.mjs": "export const a = 1;\n" });
+    try {
+      const none = await runJscpd(
+        { args: { thresholdPercent: 5, minLines: 5, minTokens: 30 } },
+        tiny,
+        { execFn: stub({ statistics: { total: { percentage: 0, sources: 0 } } }) },
+      );
+      assert.equal(none.value, 0, `a corpus of one-liners is a real 0, not an error: ${JSON.stringify(none)}`);
+      assert.ok(!none.error);
+    } finally {
+      rmSync(tiny, { recursive: true, force: true });
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("jscpd measures a project that lives under a dot-directory", async () => {
+  // The defect this pins: jscpd matches its ignore patterns against the ABSOLUTE path,
+  // so the dotfile rule pruned every file of a project checked out under `~/.cache`
+  // (or `dist/`, or `node_modules/`) and reported 0% duplication — a gate that measured
+  // nothing and called it a pass. The rules now describe the project's CONTENTS.
+  const outer = mkdtempSync(join(tmpdir(), "asf-health-dot-"));
+  const dir = join(outer, ".cache", "proj");
+  const body = "export function one() {\n  const a = 1;\n  const b = 2;\n  const c = a + b;\n  const d = c * 2;\n  const e = d - 1;\n  const f = e / 2;\n  const g = f + 3;\n  return g;\n}\n";
+  try {
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "src", "a.mjs"), body);
+    writeFileSync(join(dir, "src", "b.mjs"), body);
+    const r = await runJscpd({ args: { thresholdPercent: 5, minLines: 5, minTokens: 30 } }, dir);
+    assert.ok(!r.error, `a project under a dot-directory must be measurable, got ${JSON.stringify(r)}`);
+    assert.ok(r.value > 0, `jscpd must see the duplicated block, got ${JSON.stringify(r)}`);
+  } finally {
+    rmSync(outer, { recursive: true, force: true });
+  }
+});
+
 test("jscpd memory: the corpus is bounded, not the engine", async () => {
   // jscpd v5 IS the Rust engine — measured here: 185 files → 52 MB, 1,370 → 390 MB,
   // linear at ~285 KB/file. A 23,787-file project needs ~6.8 GB, and jscpd has been
