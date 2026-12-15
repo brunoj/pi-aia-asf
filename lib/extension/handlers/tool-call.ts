@@ -20,7 +20,7 @@ import { deriveSuiteRun } from "../../gates/suite-runs.mjs";
 import { noteTrackedCall, matchersFromConfig } from "../../gates/tracked.mjs";
 import { observeDecisions } from "./observe-decisions.ts";
 import { observeActivation } from "./activation.ts";
-import { observeCleanRoom, observeSuiteAttempt, observeWebTouch, observeBrowserCall, observeSpecTransition, observeTrackedWork } from "./observe-work.ts";
+import { observeCleanRoom, observeRelease, observeSuiteAttempt, observeWebTouch, observeBrowserCall, observeSpecTransition, observeTrackedWork } from "./observe-work.ts";
 import type { Input, Event } from "./observed.ts";
 import path from "node:path";
 import { readProjectConfig, sourceExclusions } from "../../gates/config.mjs";
@@ -139,6 +139,7 @@ async function handleBlock({ pi, res, park, config }: Refusal): Promise<{ block:
 async function observeCall({ toolName, input, ev, config, pi }: { toolName: string; input: Input; ev: Event; config: Record<string, unknown>; pi?: ExtensionAPI }): Promise<void> {
   observeSuiteAttempt(input, ev);
   observeCleanRoom(input, ev);
+  observeRelease(input, ev);
   observeWebTouch(input);
   observeBrowserCall(toolName);
   observeSpecTransition(toolName, input);

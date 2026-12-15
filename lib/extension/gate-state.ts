@@ -35,6 +35,15 @@ export const pendingSuiteRuns = new Map<string, Record<string, unknown>>();
  * rather than what anyone says it returned.
  */
 export const pendingCleanRoom = new Map<string, { package: string; command: string; root?: string }>();
+/**
+ * A release command that has started and is waiting for its output.
+ *
+ * A release is a terminal evidence kind, and the entry is derived from what the
+ * pipeline PRINTED — the version the registry served and whether the published
+ * artifact was verified. Paired with `tool_result` so the recorded ship is the one
+ * that actually happened, not one an agent says happened.
+ */
+export const pendingRelease = new Map<string, { command: string; root?: string }>();
 /** Completed suite runs — the fact the push gate checks for. */
 export const suiteRuns: Array<{ scope: string; exitCode: number; command: string; durationMs: number; testCount: number | string; at?: number; root?: string }> = [];
 

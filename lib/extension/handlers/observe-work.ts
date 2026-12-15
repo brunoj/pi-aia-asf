@@ -9,6 +9,7 @@
  */
 import { resolve } from "node:path";
 import { deriveSuiteRun } from "../../gates/suite-runs.mjs";
+import { isReleaseCommand } from "../../gates/release-evidence.mjs";
 import { noteTrackedCall, matchersFromConfig, dispositions, taskComplete } from "../../gates/tracked.mjs";
 import type { InputChannel } from "../../gates/input-channel.mjs";
 import { projectName } from "../paths.ts";
@@ -16,7 +17,7 @@ import { appendEvidence, queueSteer } from "../evidence.ts";
 import { runtime } from "../runtime.ts";
 import { loadState } from "../state.ts";
 import { closeRun, evaluateRun } from "./settle.ts";
-import { pendingSuiteRuns, pendingCleanRoom } from "../gate-state.ts";
+import { pendingSuiteRuns, pendingCleanRoom, pendingRelease } from "../gate-state.ts";
 import type { Input, Event } from "./observed.ts";
 
 /**
@@ -33,6 +34,19 @@ export function observeCleanRoom(input: Input, event: Event): void {
   const pkg = projectName();
   // Where the release ran, so a clean-room result speaks for the tree it installed.
   pendingCleanRoom.set(String(event.toolCallId || Date.now()), { package: pkg, command, root: suiteCwd(input, command) });
+}
+
+/**
+ * A release is a TERMINAL evidence kind: the run's deliverable is the published
+ * artifact, so the ship is the proof. The entry is derived from the pipeline's own
+ * output at `tool_result` time — the version the registry served, the tag, and whether
+ * the published artifact was verified — so a run that shipped can say so, and a run
+ * that published something nobody installed cannot.
+ */
+export function observeRelease(input: Input, event: Event): void {
+  const command = typeof input.command === "string" ? input.command : "";
+  if (!isReleaseCommand(command)) return;
+  pendingRelease.set(String(event.toolCallId || Date.now()), { command, root: suiteCwd(input, command) });
 }
 
 export function observeSuiteAttempt(input: Input, event: Event): void {

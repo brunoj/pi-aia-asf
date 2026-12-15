@@ -50,6 +50,7 @@ test-performance-gates.mjs
 test-plan-assertion.mjs
 test-preflight.mjs
 test-resume.mjs
+test-release-evidence.mjs
 test-run-boundary.mjs
 test-review-guards.mjs
 test-run-complete.mjs

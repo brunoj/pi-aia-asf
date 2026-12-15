@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A release is a terminal evidence kind
+
+Shipping produced no evidence ASF could read. `npm run release` is not a test
+command, so it recorded no `suite-run`; the only release-shaped entry,
+`clean-room`, could block on failure but never satisfy anything on success. A run
+whose whole deliverable was "publish version X" therefore had no way to say so,
+and the completion gate kept demanding the evidence the release had already
+produced — while the deploy's own files invalidated what it did produce.
+
+A release is now recorded as its own evidence kind, derived from the pipeline's
+own output: the package and version the registry served, the tag, and whether the
+published artifact was verified. A verified release satisfies the artifact floor
+and names the version and tag a reviewer can check against package.json and the
+git tag (07-release). It satisfies the suite floor only when its output showed a
+test runner — `suiteRan` is an observation, never an assumption, so a pipeline
+that ships without testing still owes the suite. An unverified release is a
+finding, not a pass: something was published that nobody installed.
+
+The entry is never guessed. A release whose output cannot be parsed records
+nothing, because an entry with an invented version is evidence of a ship nobody
+can identify.
+
 ## [0.26.0] - 2026-12-15
 
 ### A ten-day run, because shipping counted as a code change

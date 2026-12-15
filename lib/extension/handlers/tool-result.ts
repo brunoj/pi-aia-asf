@@ -9,8 +9,9 @@
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { deriveSuiteRun } from "../../gates/suite-runs.mjs";
+import { deriveRelease } from "../../gates/release-evidence.mjs";
 import { appendEvidence, reportGateError } from "../evidence.ts";
-import { pendingSuiteRuns, pendingCleanRoom, suiteRuns } from "../gate-state.ts";
+import { pendingSuiteRuns, pendingCleanRoom, pendingRelease, suiteRuns } from "../gate-state.ts";
 import { openAutoRun } from "../run.ts";
 import { runtime } from "../runtime.ts";
 
@@ -74,11 +75,30 @@ function completeCleanRoom(pending: { package: string; command: string; root?: s
   if (!res.ok) reportGateError("clean-room record", new Error(`the ledger refused the clean-room entry: ${res.error}`));
 }
 
+function completeRelease(pending: { command: string; root?: string }, ev: ResultEvent): void {
+  // Derived from the pipeline's own output, never from a claim. An unparseable release
+  // returns null and records NOTHING: an entry with a guessed version would be evidence
+  // of a ship nobody can identify, and the gate would accept it as proof.
+  const derived = deriveRelease(pending.command, {
+    exitCode: ev.isError ? 1 : 0,
+    output: outputOf(ev.content),
+    root: pending.root,
+  });
+  if (!derived) return;
+  const res = appendEvidence({ ...derived, by: "observed", at: new Date().toISOString() });
+  if (!res.ok) reportGateError("release record", new Error(`the ledger refused the release entry: ${res.error}`));
+}
+
 export function registerToolResultHandler(pi: ExtensionAPI): void {
   pi.on("tool_result", async (event) => {
     try {
       const ev = event as ResultEvent;
       const id = String(ev.toolCallId || "");
+      const release = pendingRelease.get(id);
+      if (release) {
+        pendingRelease.delete(id);
+        completeRelease(release, ev);
+      }
       const cleanRoom = pendingCleanRoom.get(id);
       if (cleanRoom) {
         pendingCleanRoom.delete(id);
