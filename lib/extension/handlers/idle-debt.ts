@@ -10,6 +10,10 @@
  * actionable point, at the moment the PO can act on it. "Fix all debt" then has a
  * complete work list behind it.
  *
+ * ADR-0019 — the debt is reported, never a blocker. This is the reporting half of
+ * that decision, and it is why the report fires when NO run is open rather than
+ * inside a gate that would then block on it forever.
+ *
  * Once per session, and only when there is debt. The report is read from the file
  * `asf_health` writes, so an idle session does not run 17 metrics to repeat a
  * measurement it already has; a project that has never been measured is measured

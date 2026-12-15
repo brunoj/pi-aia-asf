@@ -91,6 +91,10 @@ export interface RuntimeState {
   /**
    * The idle debt report is delivered once per session. Debt does not change
    * between turns, and a report repeated every idle turn is a nag, not a report.
+   *
+   * Session-scoped, not run-scoped: ADR-0017 makes a run a thing a delivery claim
+   * opens, and the debt report is the opposite of that — it belongs to the moments
+   * when NO run is open, so it cannot be reset by a run boundary it never crosses.
    */
   debtReported: boolean;
   /** Re-anchoring is count-limited per run. */

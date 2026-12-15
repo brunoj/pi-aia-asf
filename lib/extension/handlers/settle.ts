@@ -212,6 +212,14 @@ export function registerSettleHandler(pi: ExtensionAPI): void {
         // the project's inherited debt is worth reporting. The loop is broken by not
         // blocking on debt (health-facts.mjs); the debt is not forgotten, it is
         // reported here, in full, at the one moment the PO can act on it.
+        //
+        // ADR-0001: this branch does not close a run — there is none to close, and
+        // `closeRun` stays the only closer. It adds an entry to a settle that would
+        // otherwise return nothing, which is why it runs before `noRunResult` decides
+        // whether there is anything to say.
+        // ADR-0006: the report is routed through the session's own channel — a ticket
+        // session is told to put it on the claimed item, never to leave it in a TUI
+        // nobody is watching.
         const debt = await idleDebtEntries(project, pi);
         const base = noRunResult(project, entries, priorCount);
         if (!debt.length) return base as never;

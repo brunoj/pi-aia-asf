@@ -14,6 +14,11 @@
  * The split between the two is what makes the idle report cheap: the report is
  * written whenever the gate measures, so an idle session reads a file instead of
  * running 17 metrics to say the same thing.
+ *
+ * ADR-0019 — the baseline is the ratchet that makes past debt reportable instead of
+ * blocking; it lives in the tracked home because it IS a decision a reviewer can see
+ * move, and the report lives in state because it is telemetry regenerated from a
+ * measurement.
  */
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
