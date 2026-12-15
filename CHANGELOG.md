@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Past debt blocked every ticket, forever
+
+A Betamaxx run sat open for ten days. The project had 12 failing health metrics and
+about 1,144 violations. Every ticket was measured against the **whole tree**, so every
+ticket inherited all of them, was steered to "refactor the flagged code" for work it
+never touched, and after three identical asks ASF parked with "work-outside-run-scope"
+— then the next ticket re-entered the same state. A successful test and release could
+not end the loop, because the gate could never be satisfied.
+
+The gate was missing the distinction it already makes for tests: a red suite is debt
+when the baseline was red too, and a regression when it was not. Health now gets the
+same rule, against `.asf/code-health-baseline.json`. A violation the baseline already
+recorded is **debt** — reported, never blocking. Only a metric that got worse is this
+run's regression, and that still blocks.
+
+The ratchet only tightens. Paying debt lowers the baseline, so debt that is paid stays
+paid; adding debt never raises it, so today's regression cannot become tomorrow's
+baseline and be forgotten. A failing metric with no baseline entry is debt, not a
+regression — otherwise the first measurement of any legacy project would be an
+unclosable run.
+
+Absolute health is unchanged: the gate still measures the whole tree and the report
+still shows every violation. Nothing is waived silently.
+
+### The debt is reported when the session is idle
+
+Not blocking on debt must not mean forgetting it. When no run is open, ASF injects the
+full debt report into the TUI: every failing metric, its count, and the points that fix
+it, ending with "to fix all of it, say 'fix all debt'". In a ticket session the report
+says where to put it — `bmx_ticket_progress` on the claimed item — because a report that
+only exists in a TUI the PO is not watching is a report nobody reads. Once per session:
+debt does not change between turns, and a report repeated every idle turn is a nag.
+
+Measured on the real project that looped: 14 failing metrics, **0 blocking, 14 debt**.
+
+### Split out of files that outgrew the limit ASF enforces on everyone else
+
+`lib/gates/health-facts.mjs` (the health rule), `lib/gates/project-scope.mjs`
+(`coversProject`, which two readers need and neither may import the other for),
+`lib/extension/handlers/settle-park.ts` (park and steer) and
+`lib/extension/health-debt.ts` (where the ratchet and the report live).
+
 ## [0.24.11] - 2026-12-15
 
 ### A gate that measured nothing reported 0% duplication

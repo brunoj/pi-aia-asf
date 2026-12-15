@@ -30,10 +30,11 @@ import { runtime } from "../runtime.ts";
 import { decisionFacts } from "../decision-facts.ts";
 import { routeAsk } from "../../gates/input-channel.mjs";
 import { channelFor } from "../channel.ts";
+import { idleDebtEntries } from "./idle-debt.ts";
+import { handlePark, handleBlock, type BlockRequest, type SettleContext, type SettleResult } from "./settle-park.ts";
 import type { AsfState, ProjectStateFile } from "../types.ts";
 
 type Entry = Record<string, unknown>;
-type SettleResult = { entries: Entry[]; continue: true } | undefined;
 
 /** Queued steers go out first, once each; they ride the settle boundary. */
 function drainSteers(prior: Entry[]): Entry[] {
@@ -50,87 +51,6 @@ function drainSteers(prior: Entry[]): Entry[] {
     entries.push({ type: "custom_message", customType: "asf-steer", content: text, display: true });
   }
   return entries;
-}
-
-/** A7: specs met during THIS run need a complete trace. */
-/**
- * Exported for test/test-trace-gate.mjs: this is the gate's whole input, and it
- * shipped untested — which is how it came to resolve testFile against the wrong root.
- */
-/**
- * A park is asked ONCE. An autonomous run has no PO waiting to answer, so
- * re-parking every settle would be the same endless loop in a different costume.
- */
-interface SettleContext {
-  project: string;
-  file: ProjectStateFile;
-  state: AsfState;
-  entries: Entry[];
-  /** The host, so a park can ask what tools exist instead of assuming them. */
-  pi?: ExtensionAPI;
-}
-
-async function handlePark(ctx: SettleContext, parkRequest: { reason: string; question: string }): Promise<SettleResult> {
-  const { project, file, state, entries, pi } = ctx;
-  const park = parkRequest;
-  const parkKey = `${state.runId || "run"}|${park.reason}`;
-  const already = parkedAlready.has(parkKey);
-  if (already) {
-    appendEvidence({ kind: "park-suppressed", reason: park.reason });
-  } else {
-    parkedAlready.add(parkKey);
-    const channel = channelFor(pi as unknown as Parameters<typeof channelFor>[0]);
-    entries.push({
-      type: "custom_message",
-      customType: "asf-park",
-      content: `ASF: this needs input ASF cannot supply — ${park.question}\n${routeAsk(park.question, channel)}`,
-      display: true,
-      details: { park, channel },
-    });
-  }
-  state.parked = { reason: park.reason, question: park.question, at: new Date().toISOString() };
-  await saveState(project, file);
-  appendEvidence({ kind: "park", reason: park.reason, question: park.question });
-  // Only continue while there is something NEW to say; a repeat park is
-  // recorded and the run settles.
-  return entries.some((e) => e.customType === "asf-park") ? { entries, continue: true } : undefined;
-}
-
-/** The steer counter is monotonic: the in-process memory is the authority. */
-interface BlockRequest {
-  steer?: number;
-  fingerprint?: string;
-  continuation?: string;
-  missing: string[];
-}
-
-async function handleBlock(
-  ctx: SettleContext & { mem: { count: number; seen: Set<string> } },
-  decision: BlockRequest,
-): Promise<SettleResult> {
-  const { project, file, state, entries, mem } = ctx;
-  mem.count += 1;
-  if (decision.fingerprint) mem.seen.add(decision.fingerprint);
-  state.steers = Math.max(typeof decision.steer === "number" ? decision.steer : 0, mem.count);
-  state.seenSteers = [...new Set([...(state.seenSteers || []), ...(decision.fingerprint ? [decision.fingerprint] : [])])].slice(-50);
-  if (decision.fingerprint) {
-    const counts = { ...(state.steerCounts || {}) };
-    counts[decision.fingerprint] = (Number(counts[decision.fingerprint]) || 0) + 1;
-    // Bounded: the map is keyed by an exact gap set, so a long session with many
-    // distinct gaps cannot grow it without limit, but no counter is a reason to
-    // lose the history that triggers the escalation.
-    state.steerCounts = Object.fromEntries(Object.entries(counts).slice(-40));
-  }
-  state.updatedAt = new Date().toISOString();
-  await saveState(project, file);
-  entries.push({
-    type: "custom_message",
-    customType: "asf-completion-gate",
-    content: decision.continuation || "",
-    display: true,
-    details: { missing: decision.missing, steer: decision.steer },
-  });
-  return { entries, continue: true };
 }
 
 /**
@@ -288,7 +208,14 @@ export function registerSettleHandler(pi: ExtensionAPI): void {
           runtime.passiveHeartbeatWritten = true;
           appendEvidence({ kind: "passive", by: "no-run" });
         }
-        return noRunResult(project, entries, priorCount) as never;
+        // Idle: no run is open, so nothing is being gated — and that is exactly when
+        // the project's inherited debt is worth reporting. The loop is broken by not
+        // blocking on debt (health-facts.mjs); the debt is not forgotten, it is
+        // reported here, in full, at the one moment the PO can act on it.
+        const debt = await idleDebtEntries(project, pi);
+        const base = noRunResult(project, entries, priorCount);
+        if (!debt.length) return base as never;
+        return { entries: [...(base ? base.entries : entries), ...debt], continue: true } as never;
       }
       return (await judgeAndSettle({ project, file, state, entries, pi }, priorCount)) as never;
     } catch (e) {

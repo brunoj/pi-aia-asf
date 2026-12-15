@@ -88,6 +88,11 @@ export interface RuntimeState {
   /** Standards steers delivered this run — the sparsity budget. */
   standardsSteers: number;
   passiveHeartbeatWritten: boolean;
+  /**
+   * The idle debt report is delivered once per session. Debt does not change
+   * between turns, and a report repeated every idle turn is a nag, not a report.
+   */
+  debtReported: boolean;
   /** Re-anchoring is count-limited per run. */
   reanchorsThisRun: number;
   /**
@@ -273,6 +278,7 @@ export const runtime: RuntimeState = {
   standardsOffered: new Set(),
   standardsSteers: 0,
   passiveHeartbeatWritten: false,
+  debtReported: false,
   reanchorsThisRun: 0,
   tracked: createTracked(),
   decisionsRead: [],

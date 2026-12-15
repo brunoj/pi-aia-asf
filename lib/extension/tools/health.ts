@@ -14,6 +14,9 @@ import { StringEnum } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { currentScale } from "../run.ts";
 import { recordHealthVerdict, recordLine } from "../health-record.ts";
+import { projectName } from "../paths.ts";
+import { readBaseline, writeBaseline, writeDebtReport } from "../health-debt.ts";
+import { debtCounts, debtReport, ratchetBaseline } from "../../code-health/debt.mjs";
 
 interface HealthResult {
   text: string;
@@ -48,10 +51,37 @@ async function runHealthGate(scope: string): Promise<HealthResult> {
 async function measureAndRecord(levelIn: string, scopeIn: string) {
   const res = await runHealthGate(scopeIn);
   const level: string = ["small", "standard", "major"].includes(levelIn) ? levelIn : currentScale();
-  const rec = recordHealthVerdict(res, { by: "tool", level });
+  const { measureRoot } = await import("../run.ts");
+  const root = await measureRoot();
+  const at = new Date().toISOString();
+  // Debt vs regression. The gate measures the whole tree absolutely — that is the
+  // point — but a violation the baseline already recorded is not this run's gap.
+  // Without the split, a project with inherited debt could never close a run: every
+  // ticket inherited all of it and was steered to refactor code it never touched.
+  const baseline = readBaseline(root);
+  const counts = debtCounts(res.rows, baseline);
+  const report = debtReport(res.rows, baseline);
+  // The ratchet only tightens: paying debt records the payment, adding debt never
+  // raises the line, so a regression stays visible on the next measurement.
+  writeBaseline(root, ratchetBaseline(baseline, res.rows, { at }));
+  writeDebtReport(projectName(), { at, report, ...counts });
+  const rec = recordHealthVerdict({ ...res, ...counts }, { by: "tool", level });
+  const debtLine = counts.debt || counts.blocking
+    ? `\n\n${counts.blocking} metric(s) worse than the baseline (this run's regression), ` +
+      `${counts.debt} metric(s) failing on inherited debt (reported, not blocking).`
+    : "";
   return {
-    text: `${res.text}\n\n${recordLine(rec)}`,
-    details: { verdict: rec.verdict, scanned: rec.scanned, level: rec.level, recorded: rec.recorded, by: "tool", error: rec.error },
+    text: `${res.text}\n\n${recordLine(rec)}${debtLine}`,
+    details: {
+      verdict: rec.verdict,
+      scanned: rec.scanned,
+      level: rec.level,
+      recorded: rec.recorded,
+      by: "tool",
+      error: rec.error,
+      blocking: counts.blocking,
+      debt: counts.debt,
+    },
   };
 }
 

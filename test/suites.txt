@@ -27,6 +27,7 @@ test-gate-liveness.mjs
 test-gates.mjs
 test-health-record.mjs
 test-health-tools.mjs
+test-health-debt.mjs
 test-improvements.mjs
 test-index-coverage.mjs
 test-input-channel.mjs
