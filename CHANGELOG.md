@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.24.11] - 2026-12-15
+
 ### A gate that measured nothing reported 0% duplication
 
 Running the suite with `TMPDIR` pointing at a dot-directory made `test-health-tools` fail,

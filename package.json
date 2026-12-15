@@ -1,6 +1,6 @@
 {
   "name": "pi-aia-asf",
-  "version": "0.24.10",
+  "version": "0.24.11",
   "description": "Ai Applied Agentic Software Factory — codifies the full software development flow: intake, research, spec capture, adversarial analysis, planning with approval gates, test-first implementation, and release. Requires pi-vigilant, pi-smart-web-search, pi-smart-fetch, and pi-aia-browser.",
   "keywords": [
     "pi-package",
@@ -31,7 +31,7 @@
     "scripts/calibrate.mjs",
     "scripts/capacity.mjs",
     "scripts/worktree.mjs",
-  "scripts/worktree-registry.mjs",
+    "scripts/worktree-registry.mjs",
     "scripts/measure-flow.mjs",
     "scripts/sweep-temp.mjs",
     "scripts/preflight.mjs"
