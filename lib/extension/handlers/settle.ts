@@ -179,6 +179,12 @@ async function judgeAndSettle(ctx: SettleContext, priorCount: number): Promise<S
     // decided the park; the park is the gate's own verdict, so the close is the gate
     // acting, not a caller going around it. A park for INPUT is NOT closed: the PO's
     // answer is what the run is waiting for, and closing would discard it.
+    //
+    // ADR-0006 — a required question is routed through the context's own input channel.
+    // That is exactly why an input park must survive: the ask has been routed to the
+    // ticket or the conversation, and the run is the thing waiting on the answer. Only
+    // `work-outside-run-scope` — the gate saying it cannot tell whose work this is — is
+    // a boundary rather than a question.
     if (decision.park.reason === "work-outside-run-scope") {
       await closeRun(state, file, { project, by: "parked" });
     }

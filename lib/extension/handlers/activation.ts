@@ -135,6 +135,11 @@ export async function observeActivation(toolName: string, input: Input): Promise
   // mutation clock, which made the health verdict stale by definition, so every
   // deploy re-opened the gap it had just closed (ADR-0019's sibling rule). The file
   // is still recorded for the subset gate — it is just not a source mutation.
+  //
+  // ADR-0017 — a source write ARMS a run; only a delivery claim OPENS one. This branch
+  // sits on the ARM path, so it decides what counts as a source write at all. A deploy
+  // script is not one: it is the delivery step performing the delivery, and treating it
+  // as a mutation made the claim path adopt the deploy as if the code had changed.
   if (isDeliveryArtifact(call.path, root, deliveryPatterns(configFor()))) return noteDeliveryArtifact(call.path);
   // The mutation clock the publish floor compares the suite runs against. Set for EVERY
   // source mutation, a passive run included: "no steering" is not "no floor" — the
