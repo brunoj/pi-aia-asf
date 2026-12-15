@@ -79,6 +79,12 @@ function completeRelease(pending: { command: string; root?: string }, ev: Result
   // Derived from the pipeline's own output, never from a claim. An unparseable release
   // returns null and records NOTHING: an entry with a guessed version would be evidence
   // of a ship nobody can identify, and the gate would accept it as proof.
+  //
+  // ADR-0017 — enforcement attaches to a delivery claim, never to a bare write. A release
+  // is the strongest claim there is: the agent published a version. It is recorded HERE,
+  // at `tool_result`, from what the command returned, so the claim cannot be asserted —
+  // an agent that says "I released 1.2.3" records nothing, and one that ran the pipeline
+  // records exactly what the registry served.
   const derived = deriveRelease(pending.command, {
     exitCode: ev.isError ? 1 : 0,
     output: outputOf(ev.content),
