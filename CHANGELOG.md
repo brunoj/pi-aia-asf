@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A temp tree inside the repo is not isolated
+
+A project's test helper created a temp tree under `.bmx-tmp` inside the repo, and
+a check walked up from that temp tree and found the *real* pack instead of the
+temp one. The suite then passed or failed for a reason that had nothing to do
+with the code under test — and the workaround was "run the root suite with the
+default TMPDIR and the platform suite with TMPDIR inside the repo", a hidden
+coupling between a verdict and an ambient environment variable.
+
+Two rules are now checkable instead of remembered. A temp tree lives outside the
+project, so anything that resolves a path by walking up from one cannot reach the
+real project. And TMPDIR is never inside the project, because if it is, every temp
+tree the suite makes is under the repo and the first rule is violated by
+construction.
+
+`lib/temp-isolation.mjs` is the rule; `scripts/temp-isolation.mjs` is the CLI the
+suite runs before any test, so a dirty project refuses the run instead of producing
+a verdict nobody can trust. `lib/scratch.mjs` now refuses to create a temp tree
+inside the project rather than falling back to one — falling back is the defect.
+`test/leaks.mjs project <root>` reports temp trees left inside the project, which
+is a different and worse defect than a leak in /tmp.
+
 ## [0.27.0] - 2026-12-15
 
 ### A release is a terminal evidence kind

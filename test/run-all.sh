@@ -23,6 +23,13 @@ ROOT="$(cd "$HERE/.." && pwd)"
 
 node "$ROOT/scripts/preflight.mjs" || { echo "suite refused: preflight failed" >&2; exit 1; }
 
+# A temp tree inside the project is not isolated: anything that resolves a path by
+# walking up from it finds the real project, so a check can attest the wrong artifact and
+# the suite passes or fails for a reason that has nothing to do with the code. Refusing
+# here is the whole point — the alternative is a suite whose verdict depends on where
+# TMPDIR happens to point.
+node "$ROOT/scripts/temp-isolation.mjs" check --root "$ROOT" || { echo "suite refused: temp isolation" >&2; exit 1; }
+
 "$HERE/setup.sh" >/dev/null || { echo "setup failed"; exit 1; }
 
 LEAK_SNAP="$(mktemp)"

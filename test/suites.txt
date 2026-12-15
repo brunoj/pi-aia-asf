@@ -73,6 +73,7 @@ test-subset-coverage.mjs
 test-suite-root.mjs
 test-suite-select.mjs
 test-sweep-temp.mjs
+test-temp-isolation.mjs
 test-test-selection.mjs
 test-timeouts.mjs
 test-trace-gate.mjs

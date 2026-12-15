@@ -9,6 +9,7 @@
 // release failing a week later for a reason nobody can connect to the suite.
 import fs from "node:fs";
 import os from "node:os";
+import { tempIsolationGaps } from "../lib/temp-isolation.mjs";
 
 /**
  * Every temp entry whose name starts with `prefix`, sorted.
@@ -72,7 +73,10 @@ export function leakReport(leaks, tmpdir = os.tmpdir()) {
 }
 
 // CLI: `node test/leaks.mjs snapshot` prints the current list; `verify <file>`
-// compares against it and exits 1 on a leak.
+// compares against it and exits 1 on a leak. `project <root>` reports temp trees left
+// INSIDE the project — a different defect from a leak in /tmp, and a worse one: a temp
+// tree under the repo is not isolated, so a check that walks up from it finds the real
+// project and can attest the wrong artifact.
 if (import.meta.url === `file://${process.argv[1]}`) {
   const [mode, file, prefix] = process.argv.slice(2);
   if (mode === "snapshot") {
@@ -84,8 +88,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.error(leakReport(leaks));
       process.exit(1);
     }
+  } else if (mode === "project") {
+    const gaps = tempIsolationGaps({ root: file || process.cwd() });
+    if (gaps.length > 0) {
+      console.error(`TEMP ISOLATION: ${gaps.length} problem(s) in ${file || process.cwd()}`);
+      for (const gap of gaps) console.error(`  - ${gap}`);
+      process.exit(1);
+    }
   } else {
-    console.error("usage: leaks.mjs snapshot [prefix] | leaks.mjs verify <snapshot-file> [prefix]");
+    console.error("usage: leaks.mjs snapshot [prefix] | leaks.mjs verify <snapshot-file> [prefix] | leaks.mjs project [root]");
     process.exit(2);
   }
 }
