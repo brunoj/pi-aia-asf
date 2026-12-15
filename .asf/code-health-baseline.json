@@ -1,0 +1,37 @@
+{
+  "generatedAt": "2026-12-15T20:26:12.651Z",
+  "metrics": {
+    "complexity": {
+      "value": "0",
+      "status": "pass"
+    },
+    "cognitiveComplexity": {
+      "value": "0",
+      "status": "pass"
+    },
+    "maxLinesPerFunction": {
+      "value": "0",
+      "status": "pass"
+    },
+    "maxDepth": {
+      "value": "0",
+      "status": "pass"
+    },
+    "maxParams": {
+      "value": "0",
+      "status": "pass"
+    },
+    "maxFileLines": {
+      "value": "0",
+      "status": "pass"
+    },
+    "circularDependencies": {
+      "value": "0 cycle(s)",
+      "status": "pass"
+    },
+    "duplication": {
+      "value": "1.1%",
+      "status": "pass"
+    }
+  }
+}

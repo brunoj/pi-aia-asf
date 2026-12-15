@@ -19,8 +19,10 @@ import { loadState, saveState, noteTouch } from "../state.ts";
 import { measureRootSync, openAutoRun, projectOf } from "../run.ts";
 import { appendEvidence, queueSteer } from "../evidence.ts";
 import { runtime, noteMeasureRoot, BLIND_EDIT_NUDGE_AFTER } from "../runtime.ts";
-import { noteObservableMutation } from "../observe-mutation.ts";
+import { noteObservableMutation, noteDeliveryArtifact } from "../observe-mutation.ts";
 import { noteStandardsForChange } from "../observe-standards.ts";
+import { isDeliveryArtifact, deliveryPatterns } from "../../gates/delivery-artifact.mjs";
+import { configFor } from "../channel.ts";
 import type { Input } from "./observed.ts";
 
 /** P6: a long blind-editing stretch gets one steer, never a block. */
@@ -128,6 +130,12 @@ export async function observeActivation(toolName: string, input: Input): Promise
   if (!call.mutates) return;
   const project = projectName();
   if (!call.source) return noteOutOfScope(project, call.path);
+  // A delivery artifact is not evidence that the CODE changed. Shipping must not
+  // invalidate the proof of shipping: a deploy script or a run report moved the
+  // mutation clock, which made the health verdict stale by definition, so every
+  // deploy re-opened the gap it had just closed (ADR-0019's sibling rule). The file
+  // is still recorded for the subset gate — it is just not a source mutation.
+  if (isDeliveryArtifact(call.path, root, deliveryPatterns(configFor()))) return noteDeliveryArtifact(call.path);
   // The mutation clock the publish floor compares the suite runs against. Set for EVERY
   // source mutation, a passive run included: "no steering" is not "no floor" — the
   // irreversibility floor holds in passive mode, so it must not be able to publish on a

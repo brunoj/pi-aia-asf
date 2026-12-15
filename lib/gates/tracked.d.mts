@@ -12,6 +12,10 @@ export interface TrackedState {
   waits: string[];
   /** Every id ever opened, for the evidence trail. */
   seen: string[];
+  /** Ids resolved — the task boundary. A run opened for tracked work ends here. */
+  resolved: string[];
+  /** Ids parked. A park is NOT completion: the PO still has to answer. */
+  parked: string[];
 }
 
 export declare const DISPOSITIONS: string[];
@@ -42,3 +46,9 @@ export function dispositions(
 ): string[];
 
 export function trackedClear(tracked: TrackedState | undefined): boolean;
+
+/**
+ * Is the task this run was opened for finished? Claimed, nothing open, and at least
+ * one item RESOLVED — a park does not count, because the PO still has to answer.
+ */
+export function taskComplete(tracked: TrackedState | undefined): boolean;

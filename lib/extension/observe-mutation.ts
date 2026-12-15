@@ -28,3 +28,19 @@ export function noteObservableMutation(file: string | null | undefined, root: st
   runtime.touchedFiles = [...runtime.touchedFiles.filter((f) => f !== abs), abs].slice(-20);
   if (testObservable(file, root).observable) runtime.lastObservableMutationAt = Date.now();
 }
+
+/**
+ * Record a delivery artifact without advancing either clock.
+ *
+ * The delivery step writes deploy scripts, run reports and ticket entries. Those are
+ * not evidence that the code changed, so they must not make a green suite or a health
+ * verdict stale — that is what made shipping invalidate the proof of shipping.
+ *
+ * The path is still recorded in `touchedFiles`, because the subset gate asks what this
+ * run touched and a delivery artifact is part of what it touched.
+ */
+export function noteDeliveryArtifact(file: string | null | undefined): void {
+  if (!file) return;
+  const abs = path.resolve(file);
+  runtime.touchedFiles = [...runtime.touchedFiles.filter((f) => f !== abs), abs].slice(-20);
+}

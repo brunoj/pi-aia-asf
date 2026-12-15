@@ -166,7 +166,24 @@ async function judgeAndSettle(ctx: SettleContext, priorCount: number): Promise<S
     missing: decision.missing,
   });
 
-  if (decision.park) return await handlePark(ctx, decision.park as { reason: string; question: string });
+  if (decision.park) {
+    const parked = await handlePark(ctx, decision.park as { reason: string; question: string });
+    // A park that says "ASF cannot tell whether this is this run's work or debt it
+    // inherited" is a boundary, not a loop. The park recorded the ambiguity; leaving
+    // the run open meant the next ticket re-entered the identical state, which is
+    // exactly what happened for ten days. Closing it archives the gap in history so
+    // the next task is judged on its own facts.
+    //
+    // ADR-0001 — a run closes only through `closeRun`, and history only through
+    // `archiveRun`. This is `closeRun`, after the gate has already judged the run and
+    // decided the park; the park is the gate's own verdict, so the close is the gate
+    // acting, not a caller going around it. A park for INPUT is NOT closed: the PO's
+    // answer is what the run is waiting for, and closing would discard it.
+    if (decision.park.reason === "work-outside-run-scope") {
+      await closeRun(state, file, { project, by: "parked" });
+    }
+    return parked;
+  }
   if (decision.block) return await handleBlock({ ...ctx, mem }, decision as BlockRequest);
   if (decision.missing.length === 0 && state.auto) await closeRun(state, file, { project });
   // A continuation for guidance alone is also bounded: an agent that keeps

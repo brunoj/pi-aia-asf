@@ -143,7 +143,7 @@ async function observeCall({ toolName, input, ev, config, pi }: { toolName: stri
   observeBrowserCall(toolName);
   observeSpecTransition(toolName, input);
   noteStandardRead(toolName, input);
-  observeTrackedWork({ toolName, input, config, channel: channelFor(pi as unknown as Parameters<typeof channelFor>[0]) });
+  await observeTrackedWork({ toolName, input, config, channel: channelFor(pi as unknown as Parameters<typeof channelFor>[0]) });
   try {
     observeDecisions(toolName, input, config);
   } catch {

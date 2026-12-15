@@ -9,11 +9,13 @@
  */
 import { resolve } from "node:path";
 import { deriveSuiteRun } from "../../gates/suite-runs.mjs";
-import { noteTrackedCall, matchersFromConfig, dispositions } from "../../gates/tracked.mjs";
+import { noteTrackedCall, matchersFromConfig, dispositions, taskComplete } from "../../gates/tracked.mjs";
 import type { InputChannel } from "../../gates/input-channel.mjs";
 import { projectName } from "../paths.ts";
 import { appendEvidence, queueSteer } from "../evidence.ts";
 import { runtime } from "../runtime.ts";
+import { loadState } from "../state.ts";
+import { closeRun, evaluateRun } from "./settle.ts";
 import { pendingSuiteRuns, pendingCleanRoom } from "../gate-state.ts";
 import type { Input, Event } from "./observed.ts";
 
@@ -118,6 +120,35 @@ export function observeSpecTransition(toolName: string, input: Input): void {
 }
 
 /**
+ * Close the run when the task it was opened for is finished.
+ *
+ * The gate is not bypassed: the run is evaluated first, and a run with blocking gaps
+ * keeps being steered. What changes is that a CLEAN task ends its run immediately
+ * instead of waiting for a settle that may never come, so the next task opens a fresh
+ * run judged on its own facts.
+ *
+ * ADR-0001 — a run closes only through `closeRun`, reached either by the settle gate or
+ * by `asfruncomplete`, both calling the same `evaluateRun`; run history is written only
+ * through `archiveRun`. This calls `evaluateRun` and then `closeRun`, which is the same
+ * pair the settle gate uses — the task boundary changes WHEN the gate is asked, never
+ * whether it is asked. A run with gaps is left open and steered, so resolving a ticket
+ * is not a way to skip the gate.
+ */
+async function settleCompletedTask(): Promise<void> {
+  try {
+    const project = projectName();
+    const file = await loadState(project);
+    const state = file.current;
+    if (!state || state.phase === "none") return;
+    const decision = await evaluateRun(project, state);
+    if (!decision || (decision.missing && decision.missing.length)) return;
+    await closeRun(state, file, { project, by: "task-complete" });
+  } catch {
+    /* an observer never stops the work it watches */
+  }
+}
+
+/**
  * What this call did to tracked work (a claimed ticket, an assigned issue).
  *
  * The gate needs to know that the session *owns* something, because the failure
@@ -126,11 +157,16 @@ export function observeSpecTransition(toolName: string, input: Input): void {
  * about it instead. Claim / resolve / park are read off the tool's name; a
  * narrated wait is read off the text the agent wrote for the reviewer.
  */
-export function observeTrackedWork(
+export async function observeTrackedWork(
   { toolName, input, config, channel }: { toolName: string; input: Input; config: Record<string, unknown>; channel?: InputChannel | null },
-): void {
+): Promise<void> {
   const kind = noteTrackedCall(runtime.tracked, { toolName, input, matchers: matchersFromConfig(config) });
   if (!kind) return;
+  // A resolved ticket is the end of a TASK, and a task boundary is a run boundary.
+  // Without this the run outlives every ticket it served: measured on 2026-12-15, one
+  // Betamaxx run was ten days old and spanned tickets 636-639, so each ticket was
+  // judged against the union of everything the others touched.
+  if (kind === "resolve" && taskComplete(runtime.tracked)) await settleCompletedTask();
   appendEvidence({ kind: "tracked", action: kind, tool: toolName, item: String(input.ticket_id || input.ticketId || input.id || "") || null });
   if (kind === "wait") {
     // The same three dispositions the settle gate offers, with the park NAMED when the

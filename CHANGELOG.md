@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A ten-day run, because shipping counted as a code change
+
+A Betamaxx run opened on 5 December and was still open on 15 December, spanning
+tickets 636 to 639. Its `filesTouched` held ten files and not one of them was
+source: a deploy script, a ticket entry, a run report. Every ticket was judged
+against the union of everything the previous tickets had touched, and the run
+could not close because the act of delivering kept invalidating the proof of
+delivery.
+
+Three things were wrong, and all three are now fixed.
+
+**Shipping is not a source mutation.** The deploy step writes `.deploy-0639.sh`,
+`.bmx-entry-639.md` and `.asf/reports/run-0.25.639.md`. ASF adopted those as
+source edits, moved the mutation clock, and made the health verdict stale by
+definition — so the deploy re-opened the gap it had just closed. Those paths are
+now classified as delivery artifacts: still recorded for the subset gate, never
+allowed to move the clock. A project can name its own with `gate.deliveryArtifacts`.
+
+**A resolved ticket ends its run.** `bmx_submit_resolution` closed the tracked
+item and left the run open, so the next ticket inherited everything the last one
+had done. A run now closes when the task it was opened for is resolved — and only
+after the gate has judged it, so resolving a ticket is not a way to skip the gate.
+A run with an unmet gap keeps being steered.
+
+**A park that says "ASF cannot tell" is a boundary.** When the same gap is asked
+a fourth time, ASF parks with `work-outside-run-scope` — and that park now closes
+the run, archiving the ambiguity in history instead of leaving the next ticket to
+re-enter the identical state. A park for input still keeps the run open: the PO's
+answer is what the run is waiting for, and a park for a spent steer budget still
+keeps it open because the work is still owed.
+
 ## [0.25.0] - 2026-12-15
 
 ### Past debt blocked every ticket, forever
