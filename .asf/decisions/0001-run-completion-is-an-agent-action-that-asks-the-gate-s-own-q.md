@@ -38,7 +38,7 @@ Runs had no agent-callable completion. They closed only when the settle gate hap
 
 ## Consequences
 
-A finished run archives to `history` and clears `current`, so the next work opens a fresh run judged on its own facts. `run-close` evidence carries `by` (`auto`, `asf_run_complete`, `phase-none`) and `duplicate`,
+A finished run archives to `history` and clears `current`, so the next work opens a fresh run judged on its own facts. `run-close` evidence carries `by` (`auto`, `asf_run_complete`, `phase-none`, `task-complete`, `parked`) and `duplicate`,
 so a close outside the gate — and a close that arrived twice, which means two sessions wrote
 one project's state — is visible in the ledger. History entries carry `runId`, and a merge
 unions both sides by run identity instead of letting one erase the other.
