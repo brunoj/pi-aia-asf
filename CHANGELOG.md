@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-15
+
 ### A ten-day run, because shipping counted as a code change
 
 A Betamaxx run opened on 5 December and was still open on 15 December, spanning
