@@ -28,6 +28,8 @@ import {
   parseDocFields, docReads, docIndexKeys, sqlReads, sqlIndexKeys,
   keyPrefixCovers, isUnbounded, scopeLeads, braceBody,
 } from "../lib/code-health/access-path.mjs";
+import { stringLiterals } from "../lib/code-health/index-coverage.mjs";
+import { runStoreFamily } from "../lib/code-health/store-runners.mjs";
 import {
   docReadsNamed, docIndexesNamed, scanAccessPath,
 } from "../lib/code-health/access-path-scan.mjs";
@@ -186,6 +188,48 @@ export async function run() {
   );
   chk("the contradiction is a finding", contradiction.length === 1 && contradiction[0].rule === "store-declaration");
   chk("and it names both sides", /vector/.test(contradiction[0].message) && /does not declare/.test(contradiction[0].message));
+
+  // Risk: the remedy text promised "declare it in .asf/store.json" and the code could
+  // not honour it — `classifyProject` takes the corpus only and `familyFindings` read
+  // `result.undeclared` and nothing else. A finding whose documented remedy is a no-op is
+  // a finding nobody can close, and the reader concludes the agent is not trying.
+  console.log("=== 11b. a declaration closes the finding it promised to close ===");
+  const AMBIG_FILE = new Map([["a.js", 'db.query("SELECT * FROM t WHERE x = 1"); cache.set(k, v);']]);
+  const none = runStoreFamily({}, ".", { corpus: AMBIG_FILE, declaration: { stores: [], errors: [] } });
+  chk("TRIGGER: an undeclared store is a finding", none.findings.filter((f) => f.rule === "undeclared-store").length === 1);
+  const declared = parseStoreDeclaration(JSON.stringify({ stores: [{ name: "t", family: "document", files: ["a.js"] }] }));
+  const closed = runStoreFamily({}, ".", { corpus: AMBIG_FILE, declaration: declared });
+  chk("and declaring the file closes it", closed.findings.filter((f) => f.rule === "undeclared-store").length === 0, `errors=${declared.errors.join(",")}`);
+  chk("the remedy names the field that actually closes it", /files: \["a\.js"\]/.test(none.findings[0].message), none.findings[0].message.slice(0, 90));
+  const otherFile = parseStoreDeclaration(JSON.stringify({ stores: [{ name: "t", family: "document", files: ["b.js"] }] }));
+  const stillOpen = runStoreFamily({}, ".", { corpus: AMBIG_FILE, declaration: otherFile });
+  chk("NON-TRIGGER: declaring a DIFFERENT file closes nothing", stillOpen.findings.filter((f) => f.rule === "undeclared-store").length === 1);
+  const globbed = parseStoreDeclaration(JSON.stringify({ stores: [{ name: "t", family: "document", files: ["*.js"] }] }));
+  chk("a glob is honoured", runStoreFamily({}, ".", { corpus: AMBIG_FILE, declaration: globbed }).findings.filter((f) => f.rule === "undeclared-store").length === 0);
+
+  // Risk: entity-ownership reads `s.owners`, but KNOWN_FIELDS did not list it and the
+  // parse built a fresh object without it — so the documented remedy was rejected as a
+  // typo AND dropped. The error said "typo" about the thing the finding asked for.
+  console.log("=== 11c. the parser accepts every field a rule reads ===");
+  const withOwners = parseStoreDeclaration(JSON.stringify({ stores: [{ name: "x", family: "document", owners: ["reports"] }] }));
+  chk("TRIGGER: owners is accepted", withOwners.errors.length === 0, withOwners.errors.join(","));
+  chk("and carried through the parse", JSON.stringify(withOwners.stores[0].owners) === '["reports"]');
+  chk("NON-TRIGGER: a real typo is still rejected", parseStoreDeclaration(JSON.stringify({ stores: [{ name: "x", family: "document", ownerrs: [] }] })).errors.length === 1);
+  chk("NON-TRIGGER: a non-array owners is not silently accepted as a list", JSON.stringify(parseStoreDeclaration(JSON.stringify({ stores: [{ name: "x", family: "document", owners: "reports" }] })).stores[0].owners) === "[]");
+
+  // Risk: stringLiterals did not skip regex literals, so `/^```/` put three backticks
+  // into the walk and every quote after it was paired wrong. The "literal" that came out
+  // was 2,020 characters of real code and comments, and sqlReads found `FROM both` in the
+  // prose — a table named "both" that does not exist. A desynchronised scanner does not
+  // produce one wrong answer; it produces garbage for the rest of the file.
+  console.log("=== 11d. a regex literal does not desynchronise the literal scan ===");
+  const REGEXY = 'if (/^```/.test(l)) { kinds.push(x); }\nconst q = "SELECT * FROM tickets WHERE id = 1";\n// Read from BOTH ends of the link\n';
+  const lits = stringLiterals(REGEXY);
+  chk("TRIGGER: the real literal after the regex is found", lits.some((l) => l.text.includes("FROM tickets")), JSON.stringify(lits.map((l) => l.text.slice(0, 20))));
+  chk("and no literal contains a comment", !lits.some((l) => l.text.includes("BOTH")), "the prose stays out of the scan");
+  chk("NON-TRIGGER: a division is not eaten as a regex", stringLiterals("const r = a / b; const s = \"kept\";").some((l) => l.text === "kept"));
+  chk("NON-TRIGGER: a regex after return is skipped", !stringLiterals("return /['\"]/g;").some((l) => l.text.includes("'")));
+  chk("NON-TRIGGER: a slash inside a character class does not close the regex", stringLiterals("const re = /[/]/; const s = \"after\";").some((l) => l.text === "after"));
 
   console.log("=== 12. named entities ===");
   chk("a doc read is tied to its collection", docReadsNamed(MONGO)[0].collection === "agent_work_queue");

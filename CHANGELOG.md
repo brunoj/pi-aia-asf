@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Three findings whose remedy could not be followed
+
+A project's health report asked for work that could not be done, three times over.
+A finding whose documented remedy is a no-op is worse than a false positive: the
+reader concludes the agent is not trying, and the metric never moves.
+
+`undeclared-store` said "declare it in .asf/store.json" and the declaration could
+not close it — `classifyProject` takes the corpus only and `familyFindings` read
+`result.undeclared` and nothing else. A store entry may now name the files it
+covers (`files: [...]`, globs allowed), and a declared file is no longer reported
+as undeclared. That is what the text always promised, and the only version where a
+genuinely mixed file can be declared instead of rewritten to please a scorer.
+
+`entity-ownership` reads `s.owners`, but `KNOWN_FIELDS` did not list it and the
+parse built a fresh object without it — so the documented remedy was rejected as a
+typo AND dropped. The error said "typo" about the thing the finding asked for. A
+field a rule reads is a field the parser must accept.
+
+`sqlReads` reported tables named "both" and "what" from prose in comments. The
+cause was not comments: `stringLiterals` did not skip regex literals, so
+`/^```/.test(l)` put three backticks into the walk and every quote after it was
+paired wrong. The "literal" that came out was 2,020 characters of real code and
+comments, and `sqlReads` found `FROM both` across it. A desynchronised scanner does
+not produce one wrong answer; it produces garbage for the rest of the file. The
+lexer now lives in `lib/code-health/js-lex.mjs` and skips regex literals, with the
+heuristic stated honestly: `/` is genuinely ambiguous without a parser, so when it
+cannot tell it says "division", because a missed regex only costs a literal that
+was not found while a false regex swallows real code.
+
 ## [0.29.0] - 2026-12-16
 
 ### A debt report the PO can actually reach
