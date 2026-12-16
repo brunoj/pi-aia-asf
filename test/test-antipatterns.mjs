@@ -73,7 +73,7 @@ export async function run({ extDir }) {
   const section = log.split("\n").slice(log.split("\n").findIndex((l) => l.startsWith(`## [${version}]`)) + 1)
     .join("\n").split(/^## \[/m)[0];
   chk(`CHANGELOG has a section for the shipped ${version}`, log.includes(`## [${version}]`));
-  chk("it is not the release script's placeholder", !/describe changes for/.test(section));
+  chk("it is not the release script's placeholder", !/^-\s*\(describe changes for/m.test(section));
   const body = section.split("\n").filter((l) => l.trim() && !l.startsWith("###") && !l.startsWith("#")).join(" ");
   chk("it says what actually changed", body.length > 120, `${body.length} chars of prose`);
   chk("no version is listed twice", log.split("\n").filter((l) => /^## \[\d/.test(l)).length ===

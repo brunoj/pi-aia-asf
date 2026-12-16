@@ -54,6 +54,11 @@ OLD_VERSION=$(node -p "require('./package.json').version")
 # anti-pattern suite only caught it on the NEXT run, after the tag and the publish. So the
 # check runs here, before anything is bumped, and it refuses rather than writing a
 # placeholder nobody will read.
+#
+# ADR-0007 — a release is not done until the copy pi loads matches the registry
+# byte-for-byte, and version equality alone is not proof. This guard is the same rule
+# applied to the release's own description: the artifact that ships must say what it is,
+# and "the version string is right" is not the same as "the release is readable".
 node scripts/changelog-guard.mjs CHANGELOG.md || exit 1
 
 NEW_VERSION=$(npm version "$LEVEL" --no-git-tag-version)
