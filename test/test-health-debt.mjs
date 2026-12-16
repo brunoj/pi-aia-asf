@@ -20,7 +20,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createJiti } from "jiti";
@@ -244,7 +244,8 @@ test("the counts match the split", () => {
 // The extension's handlers are TypeScript; only jiti can load them (same loader pi
 // uses). Caching is ON here so `idle-debt.ts` and this file share one `runtime`.
 const jiti = createJiti(import.meta.url, { interopDefault: true });
-const { writeDebtReport, readDebtReport } = await jiti.import("../lib/extension/health-debt.ts");
+const { writeDebtReport, readDebtReport, stableDebtFile } = await jiti.import("../lib/extension/health-debt.ts");
+const { runRoot } = await jiti.import("../lib/extension/paths.ts");
 const { idleDebtEntry } = await jiti.import("../lib/extension/handlers/idle-debt.ts");
 const { runtime } = await jiti.import("../lib/extension/runtime.ts");
 
@@ -265,6 +266,38 @@ async function withStateRoot(fn) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+// Risk: a consumer outside ASF (betamaxx relaying the report to a ticket) would have to
+// replicate the project-key sanitisation rule to find the file, and a replicated rule
+// drifts. The stable path is the contract; the keyed path stays ASF's own state.
+test("TRIGGER: the report is also written at a path that does not depend on the key", async () => {
+  await withStateRoot(() => {
+    const root = runRoot();
+    const stable = stableDebtFile(root);
+    rmSync(stable, { force: true });
+    writeDebtReport("proj-stable", { at: "2026-01-01T00:00:00.000Z", report: sampleReport(), blocking: 0, debt: 1 });
+    assert.ok(existsSync(stable), "the stable copy exists");
+    assert.match(stable, /\.asf\/state\/health-debt\.json$/, "at the fixed path, not the keyed one");
+    const back = JSON.parse(readFileSync(stable, "utf-8"));
+    assert.match(back.report, /complexity/, "and holds the same report");
+    assert.equal(back.debt, 1);
+  });
+});
+
+test("NON-TRIGGER: the stable copy is not redirected by ASF_STATE_ROOT", async () => {
+  // ASF_STATE_ROOT exists so a test cannot corrupt the developer's live state. The stable
+  // file is a contract with the project, so it stays under the project even when the
+  // override is set — otherwise the contract would vanish in exactly the sessions that
+  // set the override.
+  await withStateRoot(() => {
+    const root = runRoot();
+    const stable = stableDebtFile(root);
+    rmSync(stable, { force: true });
+    writeDebtReport("proj-override", { at: "2026-01-01T00:00:00.000Z", report: sampleReport(), blocking: 0, debt: 1 });
+    assert.ok(existsSync(stable), "written under the project root, not under the override");
+    assert.ok(!stable.startsWith(process.env.ASF_STATE_ROOT), "and not inside the override");
+  });
+});
 
 test("TRIGGER: the debt report round-trips through the project's state dir", async () => {
   await withStateRoot(() => {
@@ -307,12 +340,45 @@ test("TRIGGER: a ticket session is told where to put the list", async () => {
   });
 });
 
+// Risk: the relay line named a tool and left the reader to discover the constraint by
+// failing. A real debt report is tens of thousands of characters (betamaxx's is 32,261)
+// and a ticket note caps at 2,000, so "put the list on the ticket" was unactionable —
+// the exact vague-instruction defect this project keeps fixing.
+test("TRIGGER: the relay line is actionable — it names the file and the cap", async () => {
+  await withStateRoot(async () => {
+    writeDebtReport("proj-cap", { at: "2026-01-01T00:00:00.000Z", report: sampleReport(), blocking: 0, debt: 1 });
+    runtime.debtReported = false;
+    const entry = await idleDebtEntry("proj-cap", { kind: "work-item", tool: "bmx_request_input", item: "6b1f175c", others: [] });
+    const content = String(entry.content);
+    assert.match(content, /health-debt\.json/, "it names the file that holds the full report");
+    // The path is the contract. A consumer outside ASF must not have to replicate the
+    // project-key sanitisation rule, so the report is also written at a fixed path.
+    assert.match(content, /\.asf\/state\/health-debt\.json/, "and names the STABLE path, not the keyed one");
+    assert.match(content, /2,000 characters/, "it states the note cap instead of letting the reader fail into it");
+    assert.match(content, /do not try to paste it/, "and says plainly not to paste the whole thing");
+    assert.match(content, /the note is the pointer/, "the note is an index, the file is the record");
+  });
+});
+
+test("NON-TRIGGER: a short report still gets the same actionable line", async () => {
+  await withStateRoot(async () => {
+    writeDebtReport("proj-short", { at: "2026-01-01T00:00:00.000Z", report: "one metric, one line", blocking: 0, debt: 1 });
+    runtime.debtReported = false;
+    const entry = await idleDebtEntry("proj-short", { kind: "work-item", tool: "bmx_request_input", item: "abc", others: [] });
+    assert.match(String(entry.content), /health-debt\.json/, "the rule does not depend on the report being long");
+  });
+});
+
 test("NON-TRIGGER: a conversation session is not told to post to a ticket", async () => {
   await withStateRoot(async () => {
     writeDebtReport("proj-conv", { at: "2026-01-01T00:00:00.000Z", report: sampleReport(), blocking: 0, debt: 1 });
     runtime.debtReported = false;
     const entry = await idleDebtEntry("proj-conv", { kind: "conversation", reason: "no work item is claimed" });
     assert.ok(!/bmx_ticket_progress/.test(String(entry.content)), "there is no ticket to post to");
+    // The non-betamaxx constraint: a session without a work item must be untouched by
+    // the ticket-relay wording. That is the whole reason the branch exists.
+    assert.ok(!/health-debt\.json/.test(String(entry.content)), "and no ticket-session wording either");
+    assert.ok(!/2,000 characters/.test(String(entry.content)), "and no note cap it will never use");
   });
 });
 

@@ -22,8 +22,9 @@
 
 import type { InputChannel } from "../../gates/input-channel.d.mts";
 import { runtime } from "../runtime.ts";
+import { runRoot } from "../paths.ts";
 import { channelFor } from "../channel.ts";
-import { readBaseline, readDebtReport, writeBaseline, writeDebtReport, type DebtCache } from "../health-debt.ts";
+import { readBaseline, readDebtReport, stableDebtFile, writeBaseline, writeDebtReport, type DebtCache } from "../health-debt.ts";
 import { debtCounts, debtReport, ratchetBaseline } from "../../code-health/debt.mjs";
 
 /** The entry shape the settle boundary carries; `settle.ts` names it the same way. */
@@ -46,7 +47,7 @@ export async function idleDebtEntry(project: string, channel?: InputChannel | nu
   return {
     type: "custom_message",
     customType: "asf-debt",
-    content: withRelay(cache.report, channel),
+    content: withRelay(cache.report, channel, project),
     display: true,
   } as Entry;
 }
@@ -99,12 +100,22 @@ export async function idleDebtEntries(
  * The PO answers on the ticket, so a report that only exists in a TUI they are not
  * watching is a report nobody reads. The tool is named rather than described: a
  * "relay it somewhere" instruction is the vague wording this project keeps fixing.
+ *
+ * It used to say "put the list on the ticket" — which cannot be done. A real debt
+ * report is tens of thousands of characters (betamaxx's is 32,261) and a ticket note
+ * caps at 2,000, so the instruction was unactionable in exactly the way this project
+ * keeps fixing: it named a tool and left the reader to discover the constraint by
+ * failing. So the line names the file that holds the full report, states the cap, and
+ * says what to put in the note. The full report stays on disk; the note is the index.
  */
-function withRelay(report: string, channel?: InputChannel | null): string {
+function withRelay(report: string, channel?: InputChannel | null, project?: string): string {
   if (!channel || channel.kind !== "work-item") return report;
   const where = channel.item ? `"${channel.item}"` : "the claimed item";
+  const file = stableDebtFile(runRoot());
   return (
-    `${report}\n\nThis is a ticket session: put the list on ${where} with \`bmx_ticket_progress\` ` +
-    `so the PO sees it where they answer, instead of leaving it in a TUI they are not watching.`
+    `${report}\n\nThis is a ticket session: the PO reads the ticket, not this TUI. Put a summary on ${where} ` +
+    `with \`bmx_ticket_progress\` — the counts per metric, the worst few locations, and the path \`${file}\` ` +
+    `that holds the full report. A note caps at 2,000 characters and this report is ${report.length}, ` +
+    `so do not try to paste it; the file is the record and the note is the pointer.`
   );
 }

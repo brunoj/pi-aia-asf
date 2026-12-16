@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### A debt report the PO can actually reach
+
+The idle debt report told a ticket session to "put the list on the ticket with
+`bmx_ticket_progress`". That instruction could not be followed: a real report is
+tens of thousands of characters (betamaxx's is 32,261) and a ticket note caps at
+2,000. It named a tool and left the reader to discover the constraint by failing —
+the vague-instruction defect this project keeps fixing. The line now names the file
+that holds the full report, states the cap, and says what to put in the note: the
+counts per metric, the worst few locations, and the path. The file is the record
+and the note is the pointer.
+
+The report is also written at a fixed path now, `.asf/state/health-debt.json`,
+alongside the keyed one. A consumer outside ASF would otherwise have to replicate
+`sanitizeRoot`'s rule — including the sha1 suffix it appends when the root path is
+longer than 72 characters — and a replicated rule drifts. The path is the contract;
+the algorithm is not.
+
 ## [0.28.2] - 2026-12-16
 
 ### The release shipped a changelog placeholder

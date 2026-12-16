@@ -23,7 +23,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { homeStateDir, readPath, writePath } from "../home.mjs";
+import { asfDir, homeStateDir, readPath, writePath, STATE_SUBDIR } from "../home.mjs";
 import { runRoot } from "./paths.ts";
 import type { HealthBaseline } from "../code-health/debt.d.mts";
 
@@ -53,6 +53,23 @@ export function debtFileFor(project: string): string {
   return join(homeStateDir(runRoot(), project), "health-debt.json");
 }
 
+/**
+ * The same report at a path that does not depend on the project key.
+ *
+ * The keyed file is ASF's own state, and its key is a sanitisation rule
+ * (`lib/project.mjs#sanitizeRoot`) that can change. A consumer outside ASF — betamaxx
+ * relaying the report to a ticket — would have to replicate that rule, and a replicated
+ * rule drifts. So the report is also written here, at a fixed path under the project,
+ * and the contract is the path rather than the algorithm.
+ *
+ * It is deliberately NOT under `ASF_STATE_ROOT`: that override exists so a test cannot
+ * corrupt the developer's live state, and this file is a contract with the project, not
+ * ASF's private state. A test that writes it writes into its own fixture root.
+ */
+export function stableDebtFile(root: string): string {
+  return join(asfDir(root), STATE_SUBDIR, "health-debt.json");
+}
+
 export interface DebtCache {
   at?: string;
   report?: string;
@@ -61,9 +78,19 @@ export interface DebtCache {
 }
 
 export function writeDebtReport(project: string, payload: DebtCache): void {
+  const body = JSON.stringify(payload, null, 2) + "\n";
   const file = debtFileFor(project);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(payload, null, 2) + "\n", "utf-8");
+  writeFileSync(file, body, "utf-8");
+  // The stable copy is the contract; a failure to write it must not lose the report, so
+  // it is written after the keyed one and its failure is swallowed.
+  try {
+    const stable = stableDebtFile(runRoot());
+    mkdirSync(dirname(stable), { recursive: true });
+    writeFileSync(stable, body, "utf-8");
+  } catch {
+    /* the keyed copy is the record; the stable copy is a convenience */
+  }
 }
 
 export function readDebtReport(project: string): DebtCache | null {
