@@ -107,6 +107,10 @@ export async function idleDebtEntries(
  * keeps fixing: it named a tool and left the reader to discover the constraint by
  * failing. So the line names the file that holds the full report, states the cap, and
  * says what to put in the note. The full report stays on disk; the note is the index.
+ *
+ * ADR-0019 — the debt is REPORTED, never a blocker, and the report is only worth
+ * writing if it can be acted on. An instruction the reader cannot follow is not a
+ * report; it is a note to nobody, which is the loop the decision exists to break.
  */
 function withRelay(report: string, channel?: InputChannel | null, project?: string): string {
   if (!channel || channel.kind !== "work-item") return report;

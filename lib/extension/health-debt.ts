@@ -65,6 +65,11 @@ export function debtFileFor(project: string): string {
  * It is deliberately NOT under `ASF_STATE_ROOT`: that override exists so a test cannot
  * corrupt the developer's live state, and this file is a contract with the project, not
  * ASF's private state. A test that writes it writes into its own fixture root.
+ *
+ * ADR-0019 — the debt is REPORTED, never a blocker, and "reported" means the PO can
+ * reach it. The keyed path was reachable only by ASF; a report that an outside consumer
+ * cannot find is reported to nobody, which is the same failure as leaving it in a TUI
+ * the PO is not watching.
  */
 export function stableDebtFile(root: string): string {
   return join(asfDir(root), STATE_SUBDIR, "health-debt.json");
