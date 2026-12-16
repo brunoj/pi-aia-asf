@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-16
+
 ### A debt report the PO can actually reach
 
 The idle debt report told a ticket session to "put the list on the ticket with
