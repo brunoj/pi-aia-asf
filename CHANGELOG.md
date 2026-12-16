@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-16
+
 ### Three findings whose remedy could not be followed
 
 A project's health report asked for work that could not be done, three times over.
