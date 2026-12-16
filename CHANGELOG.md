@@ -7,11 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The release shipped a changelog placeholder
+
+`scripts/release.sh` fell back to `- (describe changes for X)` when `[Unreleased]`
+was empty, and because the test suite runs BEFORE the changelog is written, no
+test ever saw the placeholder. It shipped: 0.28.1 went out with the placeholder,
+and the anti-pattern suite only caught it on the NEXT run — after the tag and the
+publish. A gate that runs before the thing it checks is not a gate.
+
+The check now runs before anything is bumped and refuses rather than writing a
+placeholder nobody will read. It lives in `scripts/changelog-guard.mjs` so it is
+testable on its own instead of being an untestable heredoc in a shell script, and
+it uses the same regex the writer uses, so the guard and the writer cannot
+disagree about what "the unreleased section" means.
+
 ## [0.28.1] - 2026-12-16
 
-### Added
+### The packaging allowlist missed a script, again
 
-- (describe changes for 0.28.1)
+`files` in package.json enumerates scripts by name, so a new script is invisible
+to it until someone remembers. `scripts/worktree-registry.mjs` shipped missing
+once, and `scripts/temp-isolation.mjs` shipped missing again — the installed copy
+had no CLI and nothing said why. The rule is now mechanical: every script a
+shipped module invokes must be in the tarball. A comment that names a script is
+documentation, not an invocation, so the check reads code lines only.
 
 ## [0.28.0] - 2026-12-15
 
@@ -36,15 +55,6 @@ a verdict nobody can trust. `lib/scratch.mjs` now refuses to create a temp tree
 inside the project rather than falling back to one — falling back is the defect.
 `test/leaks.mjs project <root>` reports temp trees left inside the project, which
 is a different and worse defect than a leak in /tmp.
-
-### The packaging allowlist missed a script, again
-
-`files` in package.json enumerates scripts by name, so a new script is invisible
-to it until someone remembers. `scripts/worktree-registry.mjs` shipped missing
-once, and `scripts/temp-isolation.mjs` shipped missing again — the installed copy
-had no CLI and nothing said why. The rule is now mechanical: every script a
-shipped module invokes must be in the tarball. A comment that names a script is
-documentation, not an invocation, so the check reads code lines only.
 
 ## [0.27.0] - 2026-12-15
 

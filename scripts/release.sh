@@ -46,6 +46,16 @@ echo "── gate: test suite ────────────────�
 npm test || { echo "release refused: test suite failed" >&2; exit 1; }
 
 OLD_VERSION=$(node -p "require('./package.json').version")
+
+# A release with nothing to say is a release nobody can read. The changelog block below
+# used to fall back to "(describe changes for X)" when [Unreleased] was empty — and
+# because the test suite runs BEFORE the changelog is written, no test ever saw the
+# placeholder. It shipped: 0.28.1 went out with "- (describe changes for 0.28.1)" and the
+# anti-pattern suite only caught it on the NEXT run, after the tag and the publish. So the
+# check runs here, before anything is bumped, and it refuses rather than writing a
+# placeholder nobody will read.
+node scripts/changelog-guard.mjs CHANGELOG.md || exit 1
+
 NEW_VERSION=$(npm version "$LEVEL" --no-git-tag-version)
 
 # Update changelog: give the release its own version section.
@@ -53,7 +63,8 @@ NEW_VERSION=$(npm version "$LEVEL" --no-git-tag-version)
 # as you work), MOVE them under the new version heading. Inserting a
 # "(describe changes)" placeholder on top of them left two '### Added' blocks
 # plus a placeholder to hand-delete, which happened for 0.10.0 and again for
-# 0.11.0. Only fall back to the placeholder when [Unreleased] is genuinely empty.
+# 0.11.0. The empty case is refused above, so the placeholder branch is gone: a release
+# that cannot describe itself does not happen.
 TODAY=$(date +%Y-%m-%d)
 node - "$NEW_VERSION" "$TODAY" <<'EOF'
 const fs = require('fs');
@@ -66,7 +77,11 @@ if (!cl.includes(`## [${vv}]`)) {
   const body = m ? m[2].trim() : '';
   const section = body
     ? `## [Unreleased]\n\n## [${vv}] - ${today}\n\n${body}\n`
-    : `## [Unreleased]\n\n## [${vv}] - ${today}\n\n### Added\n\n- (describe changes for ${vv})\n`;
+    : null;
+  if (!section) {
+    console.error(`release refused: [Unreleased] is empty — nothing to write under ${vv}`);
+    process.exit(1);
+  }
   if (m) cl = cl.replace(re, () => section);
   else cl = cl.replace('## [Unreleased]\n', section + '\n');
   fs.writeFileSync('CHANGELOG.md', cl);

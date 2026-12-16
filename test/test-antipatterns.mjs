@@ -78,4 +78,27 @@ export async function run({ extDir }) {
   chk("it says what actually changed", body.length > 120, `${body.length} chars of prose`);
   chk("no version is listed twice", log.split("\n").filter((l) => /^## \[\d/.test(l)).length ===
     new Set(log.split("\n").filter((l) => /^## \[\d/.test(l)).map((l) => l.split("]")[0])).size);
+
+  // The check above runs AFTER a release, so it can only catch a placeholder on the NEXT
+  // run — 0.28.1 shipped with "- (describe changes for 0.28.1)" and this suite was green
+  // during that release, because the tests run before the changelog is written. The
+  // release script now refuses BEFORE it bumps anything, and that refusal is testable.
+  console.log("=== 6. the release refuses a changelog nobody can read ===");
+  const { unreleasedBody, changelogProblem } = await import("../scripts/changelog-guard.mjs");
+  const withBody = "## [Unreleased]\n\n### A thing\n\nIt changed.\n\n## [0.1.0] - 2026-01-01\n\nold\n";
+  chk("TRIGGER: a real entry is read", unreleasedBody(withBody).includes("It changed"), JSON.stringify(unreleasedBody(withBody)));
+  chk("TRIGGER: a real entry is releasable", changelogProblem(withBody) === null, String(changelogProblem(withBody)));
+
+  const empty = "## [Unreleased]\n\n## [0.1.0] - 2026-01-01\n\nold\n";
+  chk("NON-TRIGGER: an empty section is refused", /is empty/.test(String(changelogProblem(empty))), String(changelogProblem(empty)));
+  chk("and the refusal says why the suite cannot catch it", /tests run before/.test(String(changelogProblem(empty))));
+
+  const placeholder = "## [Unreleased]\n\n### Added\n\n- (describe changes for 0.2.0)\n\n## [0.1.0] - 2026-01-01\n\nold\n";
+  chk("NON-TRIGGER: the release script's own placeholder is refused", /placeholder/.test(String(changelogProblem(placeholder))), String(changelogProblem(placeholder)));
+  // A guard that refuses its own bug report is a guard people delete: an entry that
+  // EXPLAINS the placeholder necessarily contains the words "describe changes for".
+  const mentions = "## [Unreleased]\n\n### The release shipped a placeholder\n\nIt wrote `- (describe changes for X)` when the section was empty.\n\n## [0.1.0] - 2026-01-01\n\nold\n";
+  chk("NON-TRIGGER: prose that MENTIONS the placeholder is releasable", changelogProblem(mentions) === null, String(changelogProblem(mentions)));
+  chk("NON-TRIGGER: a missing section is refused, not crashed", /is empty/.test(String(changelogProblem("# Changelog\n"))));
+  chk("NON-TRIGGER: non-text is refused, not crashed", /is empty/.test(String(changelogProblem(null))));
 }
