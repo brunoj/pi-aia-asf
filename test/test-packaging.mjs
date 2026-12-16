@@ -91,6 +91,45 @@ check(
 check("the version is plain semver (the release gate compares it to the registry)", /^\d+\.\d+\.\d+$/.test(pkg.version), pkg.version);
 
 // ---------------------------------------------------------------------------
+console.log("\n── 2b — every script the shipped code invokes is in the artifact ──");
+// ---------------------------------------------------------------------------
+// `files` is a hand-maintained allowlist, so a new script is invisible to it until
+// someone remembers. That is how `scripts/worktree-registry.mjs` shipped missing once,
+// and how `scripts/temp-isolation.mjs` shipped missing again — the suite refused to run
+// in the installed copy, and nothing said why. The rule is mechanical: a script this
+// package NAMES must be in the tarball.
+{
+  const referenced = new Set();
+  const scan = (rel) => {
+    let text = "";
+    try {
+      text = readFileSync(join(REPO, rel), "utf8");
+    } catch {
+      return;
+    }
+    // A comment that NAMES a script is documentation, not an invocation: the skill and
+    // the modules explain repo tooling (`scripts/verify-published.mjs`) that a user of the
+    // installed package never runs. Only a line that is code counts.
+    for (const line of text.split("\n")) {
+      const trimmed = line.trim();
+      if (trimmed.startsWith("*") || trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("#")) continue;
+      for (const m of line.matchAll(/scripts\/[\w.-]+\.mjs/g)) referenced.add(m[0]);
+    }
+  };
+  // Only SHIPPED CODE counts. `test/run-all.sh` and `scripts/release.sh` live in the repo
+  // and never travel in the tarball, so a script they name does not have to ship; and the
+  // skill's markdown documents repo tooling (`scripts/mutate.mjs`) that a user of the
+  // installed package does not run. The rule is about code the package EXECUTES.
+  for (const rel of packed.filter((f) => /\.(mjs|ts)$/.test(f))) scan(rel);
+  const absent = [...referenced].filter((r) => !packed.includes(r)).sort();
+  check(
+    "every script the package names is in the tarball",
+    absent.length === 0,
+    absent.length ? `missing: ${absent.join(", ")}` : `${referenced.size} script(s) referenced`,
+  );
+}
+
+// ---------------------------------------------------------------------------
 console.log("\n── 3 — every relative import inside the artifact resolves inside it ──");
 // ---------------------------------------------------------------------------
 const IMPORT_RE = /(?:from\s+|import\s*\(\s*|require\s*\(\s*)(["'])(\.\.?\/[^"']+?)\1/g;

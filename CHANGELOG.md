@@ -31,6 +31,15 @@ inside the project rather than falling back to one — falling back is the defec
 `test/leaks.mjs project <root>` reports temp trees left inside the project, which
 is a different and worse defect than a leak in /tmp.
 
+### The packaging allowlist missed a script, again
+
+`files` in package.json enumerates scripts by name, so a new script is invisible
+to it until someone remembers. `scripts/worktree-registry.mjs` shipped missing
+once, and `scripts/temp-isolation.mjs` shipped missing again — the installed copy
+had no CLI and nothing said why. The rule is now mechanical: every script a
+shipped module invokes must be in the tarball. A comment that names a script is
+documentation, not an invocation, so the check reads code lines only.
+
 ## [0.27.0] - 2026-12-15
 
 ### A release is a terminal evidence kind
