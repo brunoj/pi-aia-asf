@@ -129,18 +129,62 @@ export function checkVersion(dir, name, version) {
   return { ok: true, installed, message: "" };
 }
 
+/**
+ * Move the staged package into place with two renames instead of an unpack.
+ *
+ * The bug this exists for: `npm install` unpacks into `node_modules/<name>` file by
+ * file, so a session that loads a module mid-unpack can read a MIXED package — a new
+ * `observe-work.ts` that calls `taskComplete` against an old `tracked.mjs` that does not
+ * export it. jiti compiles ESM to CJS, so the missing export surfaces as
+ * `TypeError: (0 , _tracked.taskComplete) is not a function` at call time, inside the
+ * tool_call gate, which then reports "the check failed to execute, that is not a pass".
+ * It hit two sessions on two different releases.
+ *
+ * A rename is atomic; an unpack is not. The window shrinks from the whole install to
+ * two syscalls.
+ */
+export function swapPackage(staged, target, name) {
+  const fresh = path.join(staged, name);
+  const live = path.join(target, name);
+  const old = path.join(target, `.${name}.old-${process.pid}`);
+  if (fs.existsSync(live)) fs.renameSync(live, old);
+  fs.renameSync(fresh, live);
+  if (fs.existsSync(old)) fs.rmSync(old, { recursive: true, force: true });
+}
+
 /** Install `name@version` into the live extension dir, rewriting the pin. */
 export function install(dir, name, version) {
-  execFileSync("npm", ["install", "--no-audit", "--no-fund", `${name}@${version}`], {
-    cwd: dir,
-    stdio: "pipe",
-    encoding: "utf8",
-    timeout: 900_000,
-  });
-  const pkgFile = path.join(dir, "node_modules", name, "package.json");
-  const installed = JSON.parse(fs.readFileSync(pkgFile, "utf8")).version;
-  const pinned = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).dependencies?.[name];
-  return { installed, pinned };
+  const staging = scratchDir("asf-install-", { root: dir });
+  try {
+    execFileSync("npm", ["install", "--no-audit", "--no-fund", "--prefix", staging, `${name}@${version}`], {
+      cwd: staging,
+      stdio: "pipe",
+      encoding: "utf8",
+      timeout: 900_000,
+    });
+    const staged = path.join(staging, "node_modules");
+    const target = path.join(dir, "node_modules");
+    // Dependencies first: they are separate packages, and a missing one is a different
+    // failure from a mixed one. Only the package itself has to be swapped atomically.
+    for (const entry of fs.readdirSync(staged)) {
+      if (entry === name) continue;
+      const dest = path.join(target, entry);
+      if (!fs.existsSync(dest)) fs.renameSync(path.join(staged, entry), dest);
+    }
+    swapPackage(staged, target, name);
+    // The pin npm used to rewrite. A caret on a 0.x version does not span a minor, so
+    // the pin is written explicitly rather than left to the range npm would pick.
+    const pkgFile = path.join(dir, "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgFile, "utf8"));
+    pkg.dependencies = { ...(pkg.dependencies || {}), [name]: `^${version}` };
+    fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + "\n");
+    const pkgInstalled = path.join(target, name, "package.json");
+    const installed = JSON.parse(fs.readFileSync(pkgInstalled, "utf8")).version;
+    const pinned = pkg.dependencies[name];
+    return { installed, pinned };
+  } finally {
+    scratchRemove(staging);
+  }
 }
 
 export async function main(argv = process.argv.slice(2)) {

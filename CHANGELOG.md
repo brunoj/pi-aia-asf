@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### The install was not atomic, and a suite could not fail
+
+`npm install` unpacks into `node_modules/<name>` file by file, so a session that
+loads a module mid-unpack can read a MIXED package — a new `observe-work.ts` calling
+`taskComplete` against an old `tracked.mjs` that does not export it. jiti compiles
+ESM to CJS, so the missing export surfaces as `TypeError: (0 , _tracked.taskComplete)
+is not a function` inside the tool_call gate, which then reports "the check failed to
+execute, that is not a pass". It hit two sessions on two releases. The install now
+stages the package and swaps it with two renames: a rename is atomic, an unpack is
+not, and the window shrinks from the whole install to two syscalls.
+
+The harness checked `verdict === false`, so a suite returning the string `"FAIL"`
+printed its FAILs and exited 0 — a test runner that cannot fail, which is the hole
+the harness exists to close. Two suites returned exactly that string. Any string
+verdict that is not `"PASS"` now fails, and both suites return a boolean.
+
 ## [0.31.0] - 2026-12-19
 
 ### ASF's own records are not source, and the language list is one list

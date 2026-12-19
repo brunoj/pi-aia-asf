@@ -285,5 +285,5 @@ export async function run({ events, invokeCommand, hostTools }) {
   }
 
   console.log(pass === 0 ? "NO CHECKS RAN" : `\n${pass} passed, ${fail} failed`);
-  return fail === 0 ? "PASS" : "FAIL";
+  return fail === 0;
 }

@@ -11,6 +11,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 import { scratchDir } from "./scratch.mjs";
 
 import {
@@ -23,6 +27,7 @@ import {
   manifestPin,
   pinVersion,
   syncManifest,
+  swapPackage,
 } from "../scripts/install-local.mjs";
 
 let pass = 0, fail = 0;
@@ -154,6 +159,61 @@ console.log("=== 5. pi's own manifest must pin what was released ===");
   chk("NEGATIVE: and it was left unmodified", fs.readFileSync(file, "utf8") === "{ this is not json");
 }
 
+// Risk: `npm install` unpacks into node_modules/<name> file by file, so a session that
+// loads a module mid-unpack can read a MIXED package — a new observe-work.ts calling
+// taskComplete against an old tracked.mjs. jiti compiles ESM to CJS, so the missing
+// export surfaces as a TypeError inside the tool_call gate, which then reports "the
+// check failed to execute, that is not a pass". It hit two sessions on two releases.
+// A rename is atomic; an unpack is not.
+{
+  const root = scratchDir("asf-swap-", { root: process.cwd() });
+  const staged = path.join(root, "staged");
+  const target = path.join(root, "target");
+  fs.mkdirSync(path.join(staged, "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(staged, "pkg", "tracked.mjs"), "export function taskComplete() {}");
+  fs.mkdirSync(path.join(target, "pkg"), { recursive: true });
+  fs.writeFileSync(path.join(target, "pkg", "tracked.mjs"), "// old: no taskComplete");
+  swapPackage(staged, target, "pkg");
+  const live = fs.readFileSync(path.join(target, "pkg", "tracked.mjs"), "utf8");
+  chk("TRIGGER: the swap replaces the whole package", /taskComplete/.test(live), live.slice(0, 40));
+  chk("the staged copy is gone (it was renamed, not copied)", !fs.existsSync(path.join(staged, "pkg")));
+  chk("NON-TRIGGER: no backup directory is left behind",
+    fs.readdirSync(target).every((e) => !e.includes(".old-")), fs.readdirSync(target).join(","));
+  chk("NON-TRIGGER: a fresh install with no live package still lands", (() => {
+    const t2 = path.join(root, "t2");
+    fs.mkdirSync(t2, { recursive: true });
+    fs.mkdirSync(path.join(staged, "pkg"), { recursive: true });
+    fs.writeFileSync(path.join(staged, "pkg", "x"), "1");
+    swapPackage(staged, t2, "pkg");
+    return fs.existsSync(path.join(t2, "pkg", "x"));
+  })());
+}
+
+// Risk: a suite returning the string "FAIL" was counted green. The harness checked
+// `verdict === false`, so a suite that printed its FAILs and returned "FAIL" exited 0 —
+// a test runner that cannot fail, which is the hole the harness exists to close.
+{
+  const dir = scratchDir("asf-verdict-", { root: process.cwd() });
+  const fixture = path.join(dir, "fixture.mjs");
+  const runFixture = (body) => {
+    fs.writeFileSync(fixture, body);
+    try {
+      execFileSync(process.execPath, [path.join(REPO, "test", "harness.mjs"), REPO, fixture], { stdio: "pipe" });
+      return 0;
+    } catch (e) {
+      return e.status || 1;
+    }
+  };
+  chk("TRIGGER: a suite returning the string FAIL exits non-zero",
+    runFixture('export async function run() { return "FAIL"; }\n') !== 0);
+  chk("NON-TRIGGER: a suite returning PASS exits zero",
+    runFixture('export async function run() { return "PASS"; }\n') === 0);
+  chk("NON-TRIGGER: a suite returning false exits non-zero",
+    runFixture('export async function run() { return false; }\n') !== 0);
+  chk("NON-TRIGGER: a suite returning true exits zero",
+    runFixture('export async function run() { return true; }\n') === 0);
+}
+
 console.log(pass === 0 ? "NO CHECKS RAN" : `\n${pass} passed, ${fail} failed`);
-return fail === 0 ? "PASS" : "FAIL";
+return fail === 0;
 }

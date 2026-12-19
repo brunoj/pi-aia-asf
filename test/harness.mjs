@@ -122,7 +122,12 @@ if (typeof test.run === 'function') {
   // the exact hole this block exists to close.
   console.log(`WARNING: ${path.basename(testFile)} claims selfReports but contains no process.exit(1) and does not use node:test — nothing here can fail the run.`);
 }
-if (verdict === false) {
+// A verdict can be a boolean OR a string: two suites return "PASS"/"FAIL". The check
+// was `verdict === false`, so a suite returning "FAIL" printed its FAILs and exited 0 —
+// a test runner that cannot fail, which is the hole this block exists to close. Any
+// string that is not "PASS" is a failure.
+const verdictFailed = verdict === false || (typeof verdict === "string" && verdict !== "PASS");
+if (verdictFailed) {
   console.log(`SUITE REPORTED FAILURE: ${path.basename(testFile)}`);
   process.exit(1);
 }
