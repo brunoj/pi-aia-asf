@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.1] - 2026-12-19
+
 ### The install was not atomic, and a suite could not fail
 
 `npm install` unpacks into `node_modules/<name>` file by file, so a session that
