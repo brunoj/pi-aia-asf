@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-19
+
 ### ASF's own records are not source, and the language list is one list
 
 Editing a decision record, a health baseline or a state file armed a run and demanded
