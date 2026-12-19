@@ -24,8 +24,10 @@ import { appendEvidence, queueSteer } from "../evidence.ts";
 
 import type { Input } from "./observed.ts";
 import type { DecisionRecord } from "../../decisions/schema.mjs";
+import { CODE_EXT_RE } from "../../code-health/languages.mjs";
 
-const SOURCE = /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|java|kt|rb|php|cs|c|h|cpp|hpp|swift)$/i;
+// One list of what a code file is, shared with the scanners (lib/code-health/languages.mjs).
+const SOURCE = CODE_EXT_RE;
 
 /**
  * The fields that count as the run AUTHORED something. A citation has to be text

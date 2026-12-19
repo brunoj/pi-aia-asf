@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ASF's own records are not source, and the language list is one list
+
+Editing a decision record, a health baseline or a state file armed a run and demanded
+a test run for a file no test can exercise. They were source because they end in
+`.json` and `.asf/` was not in the skip list, so ASF's own bookkeeping counted as the
+project's code. `.asf/` is now skipped alongside `.git/`, and the `.bmx-*` artifacts
+with it. The guard that made `.asf/config.json` source "so adding an exclusion cannot
+escape the run that adds it" is gone with it: bookkeeping is not code, and an
+exclusion is a project decision rather than a code change.
+
+The language list was different in every scanner. `index-coverage.mjs` knew Scala but
+not C, `run.mjs` knew only JS and TS, `activation.mjs` knew a third set — so a Go
+project had its store findings computed over an empty corpus and its suite gate blind
+to its test files, not because ASF cannot read Go but because one list was never
+widened. `lib/code-health/languages.mjs` is now the one list: the major languages an
+enterprise codebase is written in, from JavaScript and Python through Java, Kotlin,
+C#, Go, Rust, C and C++, Swift, Dart, Elixir, Erlang, Haskell, Clojure, OCaml, COBOL,
+Pascal, Fortran, Ada, SQL, shell and Solidity. Every scanner reads it, and the test
+naming conventions follow it — `foo_test.go`, `FooTest.java`, `FooTests.cs`,
+`foo_spec.rb`, `FooTest.kt`, `FooTest.php` are tests now, not just `foo.test.ts`.
+
 ## [0.30.0] - 2026-12-16
 
 ### Three findings whose remedy could not be followed

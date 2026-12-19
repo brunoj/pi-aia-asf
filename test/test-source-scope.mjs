@@ -83,11 +83,38 @@ chk("POSITIVE: the same bash write without the exclusion IS a source mutation",
 chk("POSITIVE: a bash write to real source is still a source mutation",
   bashWritesSource(`cat > ${ROOT}/lib/app.ts <<'EOF'\nx\nEOF`, EX, ROOT).writes === true);
 
-// ─── 4. Guard 1: the config that declares the exclusion is itself source ────
-chk("GUARD: `.asf/config.json` is source, so adding an exclusion cannot escape the run that adds it",
-  isSourcePath(`${ROOT}/.asf/config.json`, EX, ROOT) === true);
-chk("GUARD: and a bash write to it is a source mutation",
-  bashWritesSource(`cat > ${ROOT}/.asf/config.json <<'EOF'\n{}\nEOF`, EX, ROOT).writes === true);
+// ─── 4. ASF's own directory is bookkeeping, not source ──────────────────────
+// The rule used to be the opposite: `.asf/config.json` was source "so adding an
+// exclusion cannot escape the run that adds it". That made ASF's own records source
+// mutations — a decision record, a health baseline, a state file — so editing a
+// document armed a run and demanded a test run for a file no test can exercise.
+// Bookkeeping is not code; the exclusion is a project decision, not a code change.
+chk("`.asf/config.json` is NOT source — ASF's own records are not code",
+  isSourcePath(`${ROOT}/.asf/config.json`, EX, ROOT) === false);
+chk("`.asf/store.json` is NOT source", isSourcePath(`${ROOT}/.asf/store.json`, EX, ROOT) === false);
+chk("`.asf/code-health-baseline.json` is NOT source",
+  isSourcePath(`${ROOT}/.asf/code-health-baseline.json`, EX, ROOT) === false);
+chk("`.asf/state/<project>/state.json` is NOT source",
+  isSourcePath(`${ROOT}/.asf/state/p/state.json`, EX, ROOT) === false);
+chk("a decision record is NOT source", isSourcePath(`${ROOT}/.asf/decisions/0001-x.md`, EX, ROOT) === false);
+chk("`.git/` is NOT source", isSourcePath(`${ROOT}/.git/index`, EX, ROOT) === false);
+chk("and a bash write to `.asf/` is not a source mutation",
+  bashWritesSource(`cat > ${ROOT}/.asf/config.json <<'EOF'\n{}\nEOF`, EX, ROOT).writes === false);
+chk("NON-TRIGGER: real source is still source", isSourcePath(`${ROOT}/lib/app.ts`, EX, ROOT) === true);
+chk("NON-TRIGGER: a build file is still source", isSourcePath(`${ROOT}/package.json`, EX, ROOT) === true);
+
+// ─── 4b. One language list, not a different one per scanner ─────────────────
+// The defect: every scanner carried its own extension list, so the languages ASF
+// could see depended on which file you asked. A Go project had its store findings
+// computed over an empty corpus and its suite gate blind to its test files.
+const { CODE_EXT, CODE_EXT_RE, isCodeFile } = await import("../lib/code-health/languages.mjs");
+const MAJOR = ["ts", "js", "py", "java", "kt", "scala", "cs", "go", "rs", "rb", "php", "swift", "c", "cpp", "sql", "sh", "dart", "ex", "lua", "r", "hs", "clj", "zig", "cob", "pas", "f90", "sol"];
+chk("TRIGGER: every major enterprise language is in the one list",
+  MAJOR.every((e) => CODE_EXT.includes(e)), MAJOR.filter((e) => !CODE_EXT.includes(e)).join(",") || "all present");
+chk("the regex matches a file in each of them", MAJOR.every((e) => CODE_EXT_RE.test(`x.${e}`)));
+chk("isCodeFile answers the same question", isCodeFile("src/app.go") && !isCodeFile("README.md"));
+chk("NON-TRIGGER: a doc or asset is not code", !isCodeFile("notes.md") && !isCodeFile("logo.png") && !isCodeFile("data.csv"));
+chk("NON-TRIGGER: a lockfile is not code", !isCodeFile("package-lock.json"));
 
 // ─── 5. Guard 2: the exclusion is reported on the run card ──────────────────
 const card = renderRunCard({ phase: "implementation", scale: "small", nextStep: "run the tests", sourceExcluded: EX }).text;
